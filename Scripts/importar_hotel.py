@@ -1,0 +1,183 @@
+# -*- coding: utf-8 -*-
+"""LA EFIGE · Importa el Grand Hotel Heinrich (FBX exportados de Blender) y lo coloca en L_Oakhaven.
+
+Antes:  blender -b ".../grand_hotel_heinrich_v3_realismo.blend" --python blender_exportar_hotel.py -- "<10 Unreal>/Fuentes_3D/Hotel"
+Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, crea instancias y coloca)
+                       py ".../Scripts/importar_hotel.py" colocar    (sólo vuelve a colocar los actores)
+                       py ".../Scripts/importar_hotel.py" colores    (vuelve a teñir las instancias con materiales.json)
+
+· Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender.
+· Una instancia de M_Oakhaven_Superficie por hueco de material, en /Game/Efige/Hotel/Materiales, con el color
+  de Blender (materiales.json) como Tinte y textura blanca. Cuando lleguen los Megascans se cambia la textura
+  de la instancia y todo el hotel se actualiza. Si una instancia ya existe NO se toca (respeta lo ajustado a mano).
+· Paleta: saturación ≤ 12 % salvo el ladrillo del hotel, el ámbar del farol del porche y el terciopelo de dentro.
+· Posición (plano v2): fachada en y 232 (porche de 230 a 232, portón 231), centro del porche en x 0; suelo de
+  la planta baja = terraza (plano_v2.TERRAZA["z"]) + 1,50 m. Actores con la etiqueta OakhavenHotel en la carpeta
+  Oakhaven/Hotel (el blockout no los borra).
+"""
+import os, sys, json, colorsys, unreal
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+FUENTES = os.path.normpath(os.path.join(AQUI, "..", "..", "Fuentes_3D", "Hotel"))
+sys.path.insert(0, os.path.normpath(os.path.join(AQUI, "..", "Blockout")))
+import importlib, plano_v2; importlib.reload(plano_v2)
+
+MALLAS = "/Game/Efige/Hotel/Mallas"
+MATS = "/Game/Efige/Hotel/Materiales"
+MAESTRO = "/Game/Efige/Materiales/M_Oakhaven_Superficie"
+BLANCA = "/Engine/EngineResources/WhiteSquareTexture"
+ETIQUETA = "OakhavenHotel"
+CARPETA = "Oakhaven/Hotel"
+FACHADA_Y = 232.0                       # m, norte
+SUELO_Z = plano_v2.TERRAZA["z"] + 1.5   # m
+YAW = 90.0                              # FBX de Blender (X este, Y norte) → Unreal (X norte, Y este)
+
+SIN_COLISION = {"SM_Hotel_Hiedra_seca", "SM_Hotel_Setos", "SM_Hotel_Realismo", "SM_Hotel_Alas_tablones"}
+PLENOS = {"HOT_Ladrillo_rojo_bandas_crema", "HOT_Farol_encendido", "REA_Cortina_terciopelo"}
+# El suelo nunca más claro que el cielo: tope de luminancia (lineal) para lo que se pisa o crece a ras de suelo.
+SUELO_MAX = {"HOT_Grava": 0.09, "HOT_Cesped_muerto": 0.08, "HOT_Seto_muerto": 0.07, "HOT_Losas_de_piedra": 0.10,
+             "REA_Hierba_seca": 0.08, "HOT_Hiedra_seca": 0.08,
+             "HOT_Pizarra": 0.045}   # (y la pizarra: oscura, mate, como en el plano v3)
+COLOR_FIJO = {"HOT_Ladrillo_rojo_bandas_crema": "#8C3B2B"}   # el rojo del ladrillo (blender_hotel_v3.mat_ladrillo)
+EAL = unreal.EditorAssetLibrary
+EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+
+
+def lin_a_srgb(c):
+    return c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+def srgb_a_lin(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+def tinte(nombre, color_lin):
+    if nombre in COLOR_FIJO:
+        h = COLOR_FIJO[nombre].lstrip("#")
+        return [srgb_a_lin(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4)]
+    if nombre in PLENOS:
+        return color_lin
+    r, g, b = [lin_a_srgb(c) for c in color_lin]
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    r, g, b = colorsys.hsv_to_rgb(h, min(s, 0.12), v)
+    out = [srgb_a_lin(c) for c in (r, g, b)]
+    if nombre in SUELO_MAX:
+        lum = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+        if lum > SUELO_MAX[nombre]:
+            out = [c * SUELO_MAX[nombre] / lum for c in out]
+    return out
+
+
+def importar_mallas():
+    tareas = []
+    for f in sorted(os.listdir(FUENTES)):
+        if not f.endswith(".fbx"):
+            continue
+        ui = unreal.FbxImportUI()
+        ui.set_editor_property("import_mesh", True)
+        ui.set_editor_property("import_as_skeletal", False)
+        ui.set_editor_property("import_materials", False)
+        ui.set_editor_property("import_textures", False)
+        ui.set_editor_property("import_animations", False)
+        ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_STATIC_MESH)
+        sm = ui.get_editor_property("static_mesh_import_data")
+        sm.set_editor_property("combine_meshes", True)
+        sm.set_editor_property("auto_generate_collision", False)
+        sm.set_editor_property("generate_lightmap_u_vs", False)
+        sm.set_editor_property("build_nanite", True)
+        t = unreal.AssetImportTask()
+        t.filename = os.path.join(FUENTES, f); t.destination_path = MALLAS; t.destination_name = f[:-4]
+        t.replace_existing = True; t.automated = True; t.save = True; t.options = ui
+        tareas.append(t)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tareas)
+    hechas = [t.destination_name for t in tareas if EAL.does_asset_exist("%s/%s" % (MALLAS, t.destination_name))]
+    unreal.log("Oakhaven · hotel: %d de %d mallas importadas" % (len(hechas), len(tareas)))
+    # Los materiales que el importador cree por su cuenta (Interchange) no se usan: se borran.
+    for ruta in EAL.list_assets(MALLAS, recursive=True, include_folder=False):
+        if unreal.load_asset(ruta).get_class().get_name() in ("Material", "MaterialInstanceConstant"):
+            EAL.delete_asset(ruta)
+    return hechas
+
+
+def instancias(colores, recolorear=False):
+    """Crea las instancias que falten. Con recolorear=True vuelve a poner Tinte y Rugosidad en todas (modo «colores»)."""
+    maestro = unreal.load_asset(MAESTRO); blanca = unreal.load_asset(BLANCA)
+    MEL = unreal.MaterialEditingLibrary; nuevas = 0
+    for nombre, d in colores.items():
+        ruta = "%s/MI_Hotel_%s" % (MATS, nombre)
+        existente = unreal.load_asset(ruta) if EAL.does_asset_exist(ruta) or recolorear else None
+        if existente is not None:
+            if not recolorear:
+                continue
+            mi = existente
+        else:
+            mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset("MI_Hotel_" + nombre, MATS, unreal.MaterialInstanceConstant,
+                                                                         unreal.MaterialInstanceConstantFactoryNew())
+            if mi is None:
+                unreal.log_error("Oakhaven · hotel: no se pudo crear %s" % ruta); continue
+            mi.set_editor_property("parent", maestro)
+        r, g, b = tinte(nombre, d["color"])
+        MEL.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(r, g, b, 1))
+        if not recolorear:
+            MEL.set_material_instance_texture_parameter_value(mi, "Albedo", blanca)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Rugosidad", float(d["rugosidad"]))
+        MEL.update_material_instance(mi)
+        EAL.save_asset(ruta, only_if_is_dirty=False); nuevas += 1
+    unreal.log("Oakhaven · hotel: %d instancias de material nuevas" % nuevas)
+
+
+def preparar_malla(nombre):
+    ruta = "%s/%s" % (MALLAS, nombre)
+    sm = unreal.load_asset(ruta)
+    faltan = []
+    for i, m in enumerate(sm.get_editor_property("static_materials")):
+        slot = str(m.get_editor_property("material_slot_name"))
+        mi_ruta = "%s/MI_Hotel_%s" % (MATS, slot)
+        if EAL.does_asset_exist(mi_ruta):
+            sm.set_material(i, unreal.load_asset(mi_ruta))      # (cambiar la copia del struct no basta)
+        else:
+            faltan.append(slot)
+    bs = sm.get_editor_property("body_setup")
+    if bs and nombre not in SIN_COLISION:
+        bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+    EAL.save_asset(ruta, only_if_is_dirty=False)
+    if faltan:
+        unreal.log_warning("Oakhaven · hotel: %s sin instancia para %s" % (nombre, faltan))
+    return sm
+
+
+def colocar(nombres):
+    for a in EAS.get_all_level_actors():
+        if unreal.Name(ETIQUETA) in a.tags:
+            EAS.destroy_actor(a)
+    pos = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
+    for n in nombres:
+        sm = preparar_malla(n)
+        a = EAS.spawn_actor_from_object(sm, pos, unreal.Rotator(0, 0, YAW))
+        a.set_actor_label(n.replace("SM_", ""))
+        a.set_folder_path(CARPETA)
+        a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+        c = a.get_component_by_class(unreal.StaticMeshComponent)
+        c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+        if n in SIN_COLISION:
+            c.set_collision_profile_name("NoCollision")
+    est = [a for a in EAS.get_all_level_actors() if a.get_actor_label() == "Hotel_Estructura"]
+    if est:
+        o, e = est[0].get_actor_bounds(False)
+        unreal.log("Oakhaven · hotel: Estructura norte %.1f…%.1f m · este %.1f…%.1f m · z %.1f…%.1f m (esperado norte 232…262,2 · este −9,8…24,2)"
+                   % ((o.x - e.x) / 100, (o.x + e.x) / 100, (o.y - e.y) / 100, (o.y + e.y) / 100, (o.z - e.z) / 100, (o.z + e.z) / 100))
+    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    unreal.log("Oakhaven · hotel: colocados %d actores en %s" % (len(nombres), CARPETA))
+
+
+modo = sys.argv[1] if len(sys.argv) > 1 else ""
+colores = json.load(open(os.path.join(FUENTES, "materiales.json"), encoding="utf-8"))
+colores.pop("REA_Niebla", None)
+if modo == "colores":
+    instancias(colores, recolorear=True)
+    unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
+    raise SystemExit
+if modo == "colocar":
+    nombres = [f[:-4] for f in sorted(os.listdir(FUENTES)) if f.endswith(".fbx")]
+else:
+    instancias(colores)
+    nombres = importar_mallas()
+colocar(nombres)

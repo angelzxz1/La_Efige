@@ -440,19 +440,22 @@ def construir():
 
         tarea.enter_progress_frame(1, "Grand Hotel Heinrich")
         H = D["hotel"]; LH = L["hotel"]
-        for parte, h, tej in (("cuerpo", 14, "dos"), ("ala_o", 11.5, "dos"), ("ala_e", 11.5, "dos"), ("servicio", 8, "dos")):
-            cx, cy, w, d, a = rect_de_poligono(H[parte])
-            bloque(cx, cy, w, d, a, h, tej, "hotel", "hotel_tejado", "Hotel", "Hotel_" + parte)
-        cx, cy, w, d, a = rect_de_poligono(H["torre"]); bloque(cx, cy, w, d, a, 27, "cono", "hotel", "hotel_tejado", "Hotel", "Hotel_torre_5_54")
-        cx, cy, w, d, a = rect_de_poligono(H["porche"]); bloque(cx, cy, w, d, a, 4.5, "plano", "piedra", "piedra", "Hotel", "Hotel_porche")
-        tira([LH["verja"], LH["porton"]], 2.6, "senda", "Hotel", "Grava_40m", paso=5)
-        gx, gy = LH["glorieta"]
-        pieza(CILINDRO, (gx, gy, cota(gx, gy) + 0.15), (20, 20, 0.6), rot(), "senda", "Hotel", "Glorieta")
-        pieza(CILINDRO, (gx, gy, cota(gx, gy) + 0.7), (3.2, 3.2, 1.2), rot(), "piedra", "Hotel", "Fuente_seca")
-        ex_, ey_ = LH["explanada"]
-        pieza(CUBO, (ex_, ey_, cota(ex_, ey_) + 0.2), (70, 16, 0.6), rot(), "senda", "Hotel", "Explanada_carruajes")
-        for a_, b_ in LH["verjas"]:
-            bloque((a_ + b_) / 2, LH["verja"][1], b_ - a_, 0.5, 0, 2.2, "plano", "hotel_tejado", "hotel_tejado", "Hotel", "Verja_%d" % a_, hundir=0.5)
+        # Si ya está importado el hotel de Blender (Scripts/importar_hotel.py), el blockout no lo dibuja.
+        hotel_real = unreal.EditorAssetLibrary.does_asset_exist("/Game/Efige/Hotel/Mallas/SM_Hotel_Fachada")
+        if not hotel_real:
+            for parte, h, tej in (("cuerpo", 14, "dos"), ("ala_o", 11.5, "dos"), ("ala_e", 11.5, "dos"), ("servicio", 8, "dos")):
+                cx, cy, w, d, a = rect_de_poligono(H[parte])
+                bloque(cx, cy, w, d, a, h, tej, "hotel", "hotel_tejado", "Hotel", "Hotel_" + parte)
+            cx, cy, w, d, a = rect_de_poligono(H["torre"]); bloque(cx, cy, w, d, a, 27, "cono", "hotel", "hotel_tejado", "Hotel", "Hotel_torre_5_54")
+            cx, cy, w, d, a = rect_de_poligono(H["porche"]); bloque(cx, cy, w, d, a, 4.5, "plano", "piedra", "piedra", "Hotel", "Hotel_porche")
+            tira([LH["verja"], LH["porton"]], 2.6, "senda", "Hotel", "Grava_40m", paso=5)
+            gx, gy = LH["glorieta"]
+            pieza(CILINDRO, (gx, gy, cota(gx, gy) + 0.15), (20, 20, 0.6), rot(), "senda", "Hotel", "Glorieta")
+            pieza(CILINDRO, (gx, gy, cota(gx, gy) + 0.7), (3.2, 3.2, 1.2), rot(), "piedra", "Hotel", "Fuente_seca")
+            ex_, ey_ = LH["explanada"]
+            pieza(CUBO, (ex_, ey_, cota(ex_, ey_) + 0.2), (70, 16, 0.6), rot(), "senda", "Hotel", "Explanada_carruajes")
+            for a_, b_ in LH["verjas"]:
+                bloque((a_ + b_) / 2, LH["verja"][1], b_ - a_, 0.5, 0, 2.2, "plano", "hotel_tejado", "hotel_tejado", "Hotel", "Verja_%d" % a_, hundir=0.5)
 
         tarea.enter_progress_frame(1, "Estación")
         E = L["estacion"]; angE = E["ang"]
@@ -543,7 +546,8 @@ def comprobar_terreno():
         mundo = unreal.EditorLevelLibrary.get_editor_world()
     puntos = [tuple(p) for p in L["comprobar"]]
     canal = getattr(unreal.TraceTypeQuery, "ECC_VISIBILITY", None) or unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
-    ignorar = [a for a in EAS.get_all_level_actors() if unreal.Name(ETIQUETA) in list(a.tags)]  # el rayo atraviesa el blockout
+    ignorar = [a for a in EAS.get_all_level_actors()                                          # el rayo atraviesa el blockout
+               if unreal.Name(ETIQUETA) in list(a.tags) or unreal.Name("OakhavenHotel") in list(a.tags)]   # y el hotel importado
     errores = []      # diferencia de cota en los puntos que sí tocan el Landscape
     sin_terreno = []  # puntos sin suelo, o cuyo suelo no es el Landscape
     for nombre, x, y in puntos:

@@ -67,9 +67,25 @@ def _cota0(x, y):
     return z + _monte(x, y)
 
 _Z0 = _cota0(0.0, 0.0)
+
+# Terraza del hotel: la loma se allana para el jardín del modelo de Blender (plano v3), que es plano
+# (la grava a −1,50 del suelo de la planta baja). Va de la verja (y 191) a la espalda del patio de carros.
+# Fuera del rectángulo el terreno vuelve a la loma en TERRAZA["borde"] m (talud suave).
+TERRAZA = dict(x0=-42.0, x1=58.0, y0=189.0, y1=280.0, z=13.5, borde=24.0)
+
+def _terraza_w(dx, dy):
+    """Peso 1 dentro de la terraza → 0 a «borde» metros fuera (smoothstep)."""
+    T = TERRAZA
+    d = math.hypot(dx, dy)
+    t = min(1.0, d / T["borde"])
+    return 1 - t * t * (3 - 2 * t)
+
 def cota(x, y):
     """x = este, y = norte (m) → cota en m (0 = suelo de la plaza)."""
-    return _cota0(x, y) - _Z0
+    T = TERRAZA
+    z = _cota0(x, y) - _Z0
+    w = _terraza_w(max(T["x0"] - x, 0, x - T["x1"]), max(T["y0"] - y, 0, y - T["y1"]))
+    return z + (T["z"] - z) * w
 
 def cota_np(X, Y):
     """La misma cota, vectorizada (para el heightmap)."""
@@ -93,7 +109,13 @@ def cota_np(X, Y):
     pr = math.radians(M["rumbo_paso"])
     dif = np.degrees(np.arctan2(np.sin(th - pr), np.cos(th - pr)))
     paso = 1 - M["hondo_paso"] * np.exp(-(dif / M["ancho_paso"]) ** 2)
-    return z + M["alto"] * s * mod * paso - _Z0
+    z = z + M["alto"] * s * mod * paso - _Z0
+    T = TERRAZA
+    dx = np.maximum(np.maximum(T["x0"] - X, X - T["x1"]), 0)
+    dy = np.maximum(np.maximum(T["y0"] - Y, Y - T["y1"]), 0)
+    t = np.minimum(1.0, np.hypot(dx, dy) / T["borde"])
+    w = 1 - t * t * (3 - 2 * t)
+    return z + (T["z"] - z) * w
 
 # ── PLAZA Y SECTORES ──────────────────────────────────────────────────────────
 ANILLO_R = 8.0

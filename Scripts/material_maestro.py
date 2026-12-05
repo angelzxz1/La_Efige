@@ -51,6 +51,11 @@ def construir():
     else:
         m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(NOMBRE, RUTA, unreal.Material, unreal.MaterialFactoryNew())
 
+    for uso in ("used_with_nanite", "used_with_static_lighting"):   # el hotel y los Megascans van con Nanite
+        try:
+            m.set_editor_property(uso, True)
+        except Exception:
+            pass
     x = -1400
 
     def nodo(clase, px, py):
