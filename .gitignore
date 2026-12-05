@@ -38,3 +38,6 @@ Content/MSPresets/
 # --- Carpetas personales de desarrollador ---
 Content/Developers/
 Content/Collections/
+
+# Python
+__pycache__/

@@ -14,6 +14,15 @@ El pueblo entero colocado con piezas básicas del motor (cubos, cilindros y cono
 - **El cementerio:** muro, arco DESCANSO, lápidas, el cobertizo del sepulturero, la fosa siempre abierta, la caseta de la esclusa y la tumba de Margaretha.
 - **La casa de Andrew y la casa vieja de la Calle del Tejo**, con el huerto.
 - **Rótulos** con los nombres, una **luz gris sin sombras** (la biblia: ninguna sombra direccional exterior), cielo, niebla y un **PlayerStart en la verja del hotel**.
+- **Detalle urbano** del casco viejo, La Cuesta y la Cuesta de la Procesión (`detalle_oakhaven.py`):
+  - aceras con bordillo, pretiles, muros de contención y barandas en las calles empinadas;
+  - callejones (pasantes y sin salida) abiertos partiendo casas de relleno;
+  - puertas con escalones y contraventanas;
+  - farolas apagadas y guardacantones alrededor de la plaza;
+  - árboles muertos y el bulevar de la Calle del Mercado, con bancos;
+  - puentes con pretil sobre el arroyo.
+
+  Va como instancias (`BP_Instancias`, un actor por tipo de pieza) para no cargar el nivel de actores sueltos. Para rehacer sólo esto, y las casas, sin tocar el resto: `py "…/construir_oakhaven.py" detalle`.
 
 ## Archivos
 
@@ -23,6 +32,7 @@ El pueblo entero colocado con piezas básicas del motor (cubos, cilindros y cono
 | `Oakhaven_Heightmap_1009_TRASPUESTO.png` | El mismo relieve girado, por si el primero se importa al revés (el script lo detecta) |
 | `construir_oakhaven.py` | Script de Python del editor que coloca todo |
 | `oakhaven.json` | La geometría del pueblo, que lee el script; tiene que estar en la misma carpeta |
+| `detalle_oakhaven.py` | Calcula el detalle urbano (Python puro; `python detalle_oakhaven.py` da el recuento fuera del editor) |
 
 ## Pasos
 

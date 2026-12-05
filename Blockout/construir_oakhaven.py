@@ -114,6 +114,8 @@ COLORES = {  # tonos de las paletas de 04-arte, aclarados para que el blockout s
     "vidrio": (0.30, 0.48, 0.16), "verde": (0.25, 0.40, 0.14), "andrew": (0.42, 0.42, 0.41), "agua": (0.05, 0.12, 0.12),
     "lapida": (0.55, 0.56, 0.55), "tejo": (0.03, 0.05, 0.04), "fosa": (0.0, 0.0, 0.0),
     "suelo": (0.10, 0.10, 0.10),
+    # Detalle urbano (detalle_oakhaven.py)
+    "acera": (0.27, 0.28, 0.29), "arbol": (0.10, 0.10, 0.09), "hierro": (0.04, 0.04, 0.04), "puerta": (0.05, 0.05, 0.05),
 }
 
 def _material_base():
@@ -233,6 +235,80 @@ def rotacion_para_eje(dx, dy, dz):
             if e < err: mejor, err = r, e
     return mejor
 
+# ── DETALLE URBANO: aceras, callejones, farolas, árboles… como instancias (un actor por tipo) ──
+import importlib, sys as _sys
+if AQUI not in _sys.path: _sys.path.insert(0, AQUI)
+import detalle_oakhaven
+importlib.reload(detalle_oakhaven)
+RUTA_BP_INST = "/Game/Efige/Blockout/BP_Instancias"
+CARPETA_DETALLE = RAIZ + "/Detalle"
+
+def _bp_instancias():
+    """Blueprint con un único HierarchicalInstancedStaticMeshComponent: miles de piezas en un actor."""
+    EAL = unreal.EditorAssetLibrary
+    if EAL.does_asset_exist(RUTA_BP_INST):
+        return unreal.load_asset(RUTA_BP_INST)
+    f = unreal.BlueprintFactory(); f.set_editor_property("parent_class", unreal.Actor)
+    bp = ATOOLS.create_asset("BP_Instancias", "/Game/Efige/Blockout", unreal.Blueprint, f)
+    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    raiz = sds.k2_gather_subobject_data_for_blueprint(bp)[0]
+    h, _ = sds.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=raiz, new_class=unreal.HierarchicalInstancedStaticMeshComponent, blueprint_context=bp))
+    sds.rename_subobject(h, unreal.Text("Instancias"))
+    unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+    EAL.save_asset(RUTA_BP_INST)
+    return bp
+
+def plan_detalle():
+    """(piezas, info) del detalle urbano; info["casas_quitadas"] = casas de relleno que pisan los callejones."""
+    return detalle_oakhaven.generar(D, cota)
+
+def colocar_detalle(piezas):
+    viejos = [a for a in EAS.get_all_level_actors()
+              if unreal.Name(ETIQUETA) in list(a.tags) and str(a.get_folder_path()).startswith(CARPETA_DETALLE)]
+    if viejos: EAS.destroy_actors(viejos)
+    mallas = {"CUBO": CUBO, "CILINDRO": CILINDRO}
+    lotes = {}
+    for tipo, malla, material, c, t, r in piezas:
+        m, tam, off = mallas[malla]
+        esc = unreal.Vector(t[0] * 100.0 / tam.x, t[1] * 100.0 / tam.y, t[2] * 100.0 / tam.z)
+        ro = rot(yaw_de(r[1]), pitch=r[2], roll=r[3]) if r[0] == "yaw" else rotacion_para_eje(*r[1:])
+        loc = ue(*c) - girar(ro, unreal.Vector(off.x * esc.x, off.y * esc.y, off.z * esc.z))
+        lotes.setdefault((tipo, malla, material), []).append(unreal.Transform(location=loc, rotation=ro, scale=esc))
+    bp = _bp_instancias()
+    for (tipo, malla, material), trs in sorted(lotes.items()):
+        a = EAS.spawn_actor_from_object(bp, unreal.Vector(0, 0, 0), rot())
+        a.set_actor_label("Detalle_%s_%s" % (tipo, material))
+        a.set_folder_path(CARPETA_DETALLE)
+        a.set_editor_property("tags", [unreal.Name(ETIQUETA), unreal.Name("OakhavenDetalle")])
+        ism = a.get_component_by_class(unreal.InstancedStaticMeshComponent)
+        ism.set_static_mesh(mallas[malla][0])
+        ism.set_material(0, mat(material))
+        try:
+            ism.add_instances(trs, False, True)
+        except Exception:
+            for tr in trs: ism.add_instance(tr, True)
+        CONTADOR["n"] += 1
+    unreal.log("Oakhaven · detalle: %d piezas en %d actores de instancias." % (len(piezas), len(lotes)))
+    return len(lotes)
+
+def colocar_casas(info_det):
+    """Borra y vuelve a colocar las casas de relleno (carpetas Casas/Casco viejo y Casas/Afueras). Las que pisa un
+    callejón no se colocan enteras: van sus trozos (Casa_0123_a, _b), uno a cada lado del pasaje."""
+    viejas = [a for a in EAS.get_all_level_actors() if unreal.Name(ETIQUETA) in list(a.tags)
+              and (str(a.get_folder_path()).startswith(RAIZ + "/Casas/Casco viejo") or str(a.get_folder_path()).startswith(RAIZ + "/Casas/Afueras"))]
+    if viejas: EAS.destroy_actors(viejas)
+    quitadas = set(info_det["casas_quitadas"])
+    lista = [(n, "", c) for n, c in enumerate(D["casas"]) if n not in quitadas]
+    lista += [(n, "_" + suf, c) for n, suf, c in info_det["casas_partidas"]]
+    for n, suf, (cx, cy, w, d, ang, h, k) in lista:
+        carpeta = "Casas/Casco viejo" if math.hypot(cx, cy) < 200 else "Casas/Afueras"
+        if k == 2:
+            bloque(cx, cy, w, d, math.degrees(ang), h, "plano", "cobertizo", "cobertizo", carpeta, "Cobertizo_%04d%s" % (n, suf))
+        else:
+            bloque(cx, cy, w, d, math.degrees(ang), h, "dos", "casa_res" if k == 1 else "casa", "tejado", carpeta, "Casa_%04d%s" % (n, suf))
+    unreal.log("Oakhaven · casas: %d colocadas (%d partidas por callejones)." % (len(lista), len(quitadas)))
+    return len(lista)
+
 # ── LIMPIAR LO ANTERIOR ──
 def limpiar():
     viejos = [a for a in EAS.get_all_level_actors() if unreal.Name(ETIQUETA) in list(a.tags)]
@@ -328,7 +404,8 @@ def construir():
     BASE = _material_base()   # sólo crea M_Blockout si no existe todavía
     limpiar()
     casas = D["casas"]
-    tareas = 13
+    detalle, info_det = plan_detalle()
+    tareas = 14
     with unreal.ScopedSlowTask(tareas, "Levantando Oakhaven…") as tarea:
         tarea.make_dialog(True)
 
@@ -358,13 +435,7 @@ def construir():
         pieza(CUBO, (117, 12, cota(117, 12) + 0.1), (34, 28, 0.5), rot(), "plaza", "Plaza", "Placita")
 
         tarea.enter_progress_frame(4, "Casas (%d)" % len(casas))
-        rnd = random.Random(1226)
-        for n, (cx, cy, w, d, ang, h, k) in enumerate(casas):
-            carpeta = "Casas/Casco viejo" if math.hypot(cx, cy) < 200 else "Casas/Afueras"
-            if k == 2:
-                bloque(cx, cy, w, d, math.degrees(ang), h, "plano", "cobertizo", "cobertizo", carpeta, "Cobertizo_%04d" % n)
-            else:
-                bloque(cx, cy, w, d, math.degrees(ang), h, "dos", "casa_res" if k == 1 else "casa", "tejado", carpeta, "Casa_%04d" % n)
+        colocar_casas(info_det)
 
         tarea.enter_progress_frame(1, "Grand Hotel Heinrich")
         H = D["hotel"]
@@ -447,6 +518,8 @@ def construir():
                               (118, 10, "La placita", 8), (-150, 86, "Cuesta de la Procesión", 12), (-352, 254, "Sepulturero", 8)]:
             rotulo(x, y, t, alto, 900 if t.isupper() else 600)
         montar_luz()
+        tarea.enter_progress_frame(1, "Detalle urbano")
+        colocar_detalle(detalle)
         ps = EAS.spawn_actor_from_class(unreal.PlayerStart, ue(10, 312, cota(10, 312) + 1.2), rot(0))
         ps.set_actor_label("PlayerStart_verja_del_hotel"); ps.set_folder_path(RAIZ); ps.set_editor_property("tags", [unreal.Name(ETIQUETA)])
 
@@ -515,6 +588,15 @@ elif len(sys.argv) > 1 and sys.argv[1] == "luz":   # py ".../construir_oakhaven.
     BASE = _material_base()
     montar_luz()
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+elif len(sys.argv) > 1 and sys.argv[1] == "detalle":   # py ".../construir_oakhaven.py" detalle → sólo rehace el detalle urbano
+    BASE = _material_base()
+    piezas, info = plan_detalle()
+    with unreal.ScopedSlowTask(2, "Detalle urbano de Oakhaven…") as tarea:
+        tarea.make_dialog(True)
+        tarea.enter_progress_frame(1, "Casas"); colocar_casas(info)
+        tarea.enter_progress_frame(1, "Detalle"); colocar_detalle(piezas)
+    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    unreal.log("Oakhaven · detalle: %d callejones, %d árboles." % (info["callejones"], info["arboles"]))
 elif len(sys.argv) > 1 and sys.argv[1] == "colores":   # py ".../construir_oakhaven.py" colores → aplica COLORES a los MI_Blockout_*
     BASE = _material_base()
     for nombre in COLORES:
