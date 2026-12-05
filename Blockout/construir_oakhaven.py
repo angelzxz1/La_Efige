@@ -145,13 +145,21 @@ def mat(nombre):
     return mi
 
 # ── COLOCAR ──
+def girar(r, v):
+    """Gira el vector v con el rotador r (en UE 5.8 el Rotator de Python ya no tiene rotate_vector)."""
+    ML = unreal.MathLibrary
+    f, d, a = ML.get_forward_vector(r), ML.get_right_vector(r), ML.get_up_vector(r)
+    return unreal.Vector(f.x * v.x + d.x * v.y + a.x * v.z,
+                         f.y * v.x + d.y * v.y + a.y * v.z,
+                         f.z * v.x + d.z * v.y + a.z * v.z)
+
 CONTADOR = {"n": 0}
 def pieza(malla, centro_m, tam_m, rot, material, carpeta, nombre, etiquetas=()):
     """Coloca una malla básica para que su caja ocupe tam_m (metros) centrada en centro_m, con la rotación rot."""
     m, tam, off = malla
     esc = unreal.Vector(tam_m[0] * 100.0 / tam.x, tam_m[1] * 100.0 / tam.y, tam_m[2] * 100.0 / tam.z)
     off_esc = unreal.Vector(off.x * esc.x, off.y * esc.y, off.z * esc.z)
-    loc = ue(*centro_m) - rot.rotate_vector(off_esc)
+    loc = ue(*centro_m) - girar(rot, off_esc)
     a = EAS.spawn_actor_from_object(m, loc, rot)
     a.set_actor_scale3d(esc)
     a.static_mesh_component.set_material(0, mat(material))
@@ -217,7 +225,7 @@ def rotacion_para_eje(dx, dy, dz):
     for p in (incl, -incl):
         for y_ in (rumbo, rumbo + 180.0):
             r = rot(y_, pitch=p)
-            v = r.rotate_vector(unreal.Vector(0, 0, 1))
+            v = girar(r, unreal.Vector(0, 0, 1))
             e = (v - objetivo).length()
             if e < err: mejor, err = r, e
     return mejor
