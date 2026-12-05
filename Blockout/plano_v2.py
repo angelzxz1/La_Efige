@@ -169,15 +169,18 @@ def acera(nombre):
     return ACERA.get(nombre, ACERA_DEF)
 
 # ── LUGARES ───────────────────────────────────────────────────────────────────
-DH = (-10.0, -127.0)    # el hotel de v1 trasladado: verja (0, 191), portón (0, 231) — 40 m de grava
-def _th(pts): return [(round(x + DH[0], 1), round(y + DH[1], 1)) for x, y in pts]
+# El hotel con la planta del modelo de Blender (plano v3, 34 × 30,2 m), como se coloca en Unreal
+# (Scripts/importar_hotel.py): Blender X → x − 9,8; Blender Y → y + 232 (fachada a la grava en y 232, porche en x 0).
+def _hb(x1, x2, y1, y2):   # rectángulo en metros de Blender → plano v2
+    return [(round(x1 - 9.8, 1), round(y1 + 232, 1)), (round(x2 - 9.8, 1), round(y1 + 232, 1)),
+            (round(x2 - 9.8, 1), round(y2 + 232, 1)), (round(x1 - 9.8, 1), round(y2 + 232, 1))]
 HOTEL = dict(
-    cuerpo=_th([(-7, 362), (27, 362), (27, 378.6), (-7, 378.6)]),
-    ala_o=_th([(-19, 364), (-7, 364), (-7, 392), (-19, 392)]),
-    ala_e=_th([(27, 364), (39, 364), (39, 392), (27, 392)]),
-    servicio=_th([(39, 374), (58, 374), (58, 392), (39, 392)]),
-    torre=_th([(13.5, 371), (20.5, 371), (20.5, 378.6), (13.5, 378.6)]),
-    porche=_th([(7, 357), (13, 357), (13, 362), (7, 362)]),
+    cuerpo=_hb(0, 34, 0, 16.9),            # cuerpo principal, fachada a la grava
+    ala_o=_hb(0, 8.3, 10.45, 30.2),        # ala muerta oeste
+    ala_e=_hb(24.5, 34, 10.45, 23.9),      # ala muerta este
+    servicio=_hb(8.3, 34, 16.9, 30.2),     # ala de servicio, de una planta, entre las alas
+    torre=_hb(13.4, 20.6, -0.4, 8.7),      # torre del reloj (parado a las 5:54)
+    porche=_hb(8.0, 11.6, -2.05, 0),
 )
 CAPILLA = (-214.0, 99.0)          # ancla del conjunto de San Cipriano (= «CAPILLA» de v1)
 def _tc(dx, dy): return (round(CAPILLA[0] + dx, 1), round(CAPILLA[1] + dy, 1))
@@ -210,7 +213,7 @@ def _estacion_bus():
 
 INVERNADEROS = [(n, 38.0, round(-49.2 - (6 - n) * 10.4, 1)) for n in range(6, 0, -1)]   # el 6, el más cercano (P5)
 LUGARES = dict(
-    hotel=dict(verja=[0, 191], porton=[0, 231], glorieta=[0, 211], explanada=[-11, 229],
+    hotel=dict(verja=[0, 191], porton=[0, 231], glorieta=[0, 210], explanada=[7, 225], patio_carros=[11.5, 269.4],
                verjas=[[-50, -4], [4, 52]], player_start=[0, 185]),
     ayuntamiento=[53.4, 49.9, 20, 13, 0], piedra_fundacional=[43.6, 43.6],
     estacion=_estacion_bus(),

@@ -8,7 +8,7 @@ El pueblo entero colocado con piezas básicas del motor (cubos, cilindros y cono
 - **Unas 425 casas**, en hilera por manzanas, con tejado a dos aguas con alero.
 - **Calles en cuadrícula, la carretera y el arroyo**; la Cuesta de la Procesión sale en diagonal hacia San Cipriano.
 - **La plaza mayor (cuadrada, con jardín):** losa, anillo de 8 m, los seis adoquines en las horas pares y el roble con sus seis dedos; además, el ayuntamiento y la placita.
-- **El Grand Hotel Heinrich:** cuerpo, alas, servicio, torre, porche, los 40 m de grava, la glorieta con la fuente seca, la explanada y la verja.
+- **El Grand Hotel Heinrich:** desde el 5-XII-2026 es el **modelo de Blender** (plano v3), no un blockout: lo importa y coloca `Scripts/importar_hotel.py` (etiqueta `OakhavenHotel`, carpeta Oakhaven/Hotel; este script no lo borra). Si el hotel importado no está, el script dibuja en su lugar los bloques grises con la misma planta. Va sobre una **terraza a +13,5 m** que forma parte del relieve (`plano_v2.TERRAZA`).
 - **La estación**, con el andén y la marquesina.
 - **La nave Abramov y los seis invernaderos.**
 - **Las cinco Estaciones y el hueco de la sexta.**
@@ -72,6 +72,7 @@ Tarda unos minutos y enseña una barra de progreso.
 **6. Lee la comprobación.** Antes de colocar nada, el script lanza rayos sobre el terreno en ocho puntos conocidos y compara la altura con el plano. Busca en el log:
 - **«TERRENO CORRECTO»:** todo está bien.
 - **«EL TERRENO NO COINCIDE»:** borra el Landscape, impórtalo de nuevo con `…_TRASPUESTO.png` y vuelve a ejecutar el script.
+- **Si cambias el relieve** en `plano_v2.py` (p. ej. la terraza), no hace falta reimportar: `python plano_v2.py` y, en el editor, `py ".../Scripts/actualizar_terreno.py"`, que vuelca el heightmap en el Landscape existente. Después, `comprobar` y reconstruir.
 - Para comprobar sólo el terreno, sin colocar nada:
 
 ```

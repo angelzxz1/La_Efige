@@ -8,8 +8,11 @@ Todos los Megascans se usan a través de una instancia de este material, nunca c
   · Tinte y Brillo: empujan el color hacia los hex de 01_paletas.png; el suelo nunca más claro que el cielo.
   · Humedad (0–1): oscurece y quita rugosidad (pizarra mojada, piedra tras la lluvia).
   · Tiling: repeticiones por unidad de UV.
-Texturas de Megascans (importadas por Fab): Albedo (sRGB), Normal y ORD (R = oclusión, G = rugosidad,
-B = desplazamiento, sin usar aquí).
+  · Proyeccion_mundo (interruptor estático) y Tamano_mundo_m: para mallas sin UV (el hotel exportado de Blender)
+    la textura se proyecta desde el mundo por los tres ejes (triplanar); una repetición cubre Tamano_mundo_m metros.
+    Cuesta 3 lecturas por textura: sólo se enciende en las instancias que lo necesitan.
+Texturas de Megascans (importadas por Fab): Albedo (sRGB, «_B»), Normal («_N») y ORD/ORM (R = oclusión, G = rugosidad;
+B sin usar).
 
 Ejecutar en el editor:  py ".../Scripts/material_maestro.py"
 Se puede repetir: si el material ya existe, lo rehace con los mismos nombres de parámetro, y las instancias
@@ -61,6 +64,10 @@ def construir():
     def nodo(clase, px, py):
         return MEL.create_material_expression(m, clase, px, py)
 
+    def con(a, salida, b, entrada=""):
+        if not MEL.connect_material_expressions(a, salida, b, entrada):
+            raise RuntimeError("No se pudo conectar %s[%s] → %s[%s]" % (a.get_class().get_name(), salida, b.get_class().get_name(), entrada))
+
     def escalar(nombre, valor, px, py, grupo):
         n = nodo(unreal.MaterialExpressionScalarParameter, px, py)
         n.set_editor_property("parameter_name", nombre)
@@ -68,77 +75,134 @@ def construir():
         n.set_editor_property("group", grupo)
         return n
 
-    # UV con tiling
-    uv = nodo(unreal.MaterialExpressionTextureCoordinate, x - 400, 0)
-    tiling = escalar("Tiling", 1.0, x - 400, 120, "Superficie")
-    uvt = nodo(unreal.MaterialExpressionMultiply, x - 200, 40)
-    MEL.connect_material_expressions(uv, "", uvt, "A")
-    MEL.connect_material_expressions(tiling, "", uvt, "B")
-
-    def textura(nombre, defecto, py, tipo):
-        n = nodo(unreal.MaterialExpressionTextureSampleParameter2D, x, py)
-        n.set_editor_property("parameter_name", nombre)
-        n.set_editor_property("texture", _tex(defecto))
-        n.set_editor_property("sampler_type", tipo)
-        n.set_editor_property("group", "Texturas")
-        MEL.connect_material_expressions(uvt, "", n, "UVs")
+    def op(clase, a, b=None, px=0, py=0, sa="", sb="", const_b=None):
+        n = nodo(clase, px, py)
+        con(a, sa, n, "A")
+        if b is not None:
+            con(b, sb, n, "B")
+        elif const_b is not None:
+            n.set_editor_property("const_b", const_b)
         return n
 
-    alb = textura("Albedo", "/Engine/EngineMaterials/DefaultDiffuse", -300, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    nor = textura("Normal", "/Engine/EngineMaterials/FlatNormal", 100, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-    ord_ = textura("ORD", ruta_ord, 500, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    def mascara(a, canales, px, py, salida=""):
+        n = nodo(unreal.MaterialExpressionComponentMask, px, py)
+        for c in "rgba":
+            n.set_editor_property(c, c in canales)
+        con(a, salida, n)
+        return n
+
+    def unir(a, b, px, py):
+        n = nodo(unreal.MaterialExpressionAppendVector, px, py)
+        con(a, "", n, "A"); con(b, "", n, "B")
+        return n
+
+    def constante(v, px, py):
+        n = nodo(unreal.MaterialExpressionConstant, px, py); n.set_editor_property("r", v); return n
+
+    def interruptor(si, no, px, py):
+        n = nodo(unreal.MaterialExpressionStaticSwitchParameter, px, py)
+        n.set_editor_property("parameter_name", "Proyeccion_mundo")
+        n.set_editor_property("default_value", False)
+        n.set_editor_property("group", "Superficie")
+        con(si, "", n, "True"); con(no, "", n, "False")
+        return n
+
+    # ── Coordenadas: UV × Tiling, o proyección desde el mundo (triplanar) para mallas sin UV (el hotel de Blender)
+    uv = nodo(unreal.MaterialExpressionTextureCoordinate, x - 1600, 0)
+    tiling = escalar("Tiling", 1.0, x - 1600, 120, "Superficie")
+    uvt = op(unreal.MaterialExpressionMultiply, uv, tiling, x - 1400, 40)
+
+    wp = nodo(unreal.MaterialExpressionWorldPosition, x - 1800, 400)
+    tam = escalar("Tamano_mundo_m", 2.0, x - 1800, 520, "Superficie")      # metros que cubre una repetición
+    tamcm = op(unreal.MaterialExpressionMultiply, tam, None, x - 1650, 520, const_b=100.0)
+    P = op(unreal.MaterialExpressionDivide, wp, tamcm, x - 1500, 420)
+    px_, py_, pz_ = (mascara(P, c, x - 1350, 300 + i * 90) for i, c in enumerate("rgb"))
+    menos_z = op(unreal.MaterialExpressionMultiply, pz_, None, x - 1200, 480, const_b=-1.0)   # V hacia abajo: textura derecha
+    uvX = unir(py_, menos_z, x - 1050, 300)      # caras que miran al norte/sur
+    uvY = unir(px_, menos_z, x - 1050, 400)      # caras que miran al este/oeste
+    uvZ = unir(px_, py_, x - 1050, 500)          # suelos y tejados poco inclinados
+
+    vn = nodo(unreal.MaterialExpressionVertexNormalWS, x - 1500, 700)
+    ab = nodo(unreal.MaterialExpressionAbs, x - 1350, 700); con(vn, "", ab)
+    pw = nodo(unreal.MaterialExpressionPower, x - 1200, 700); con(ab, "", pw, "Base"); pw.set_editor_property("const_exponent", 4.0)
+    unos = nodo(unreal.MaterialExpressionConstant3Vector, x - 1200, 800); unos.set_editor_property("constant", unreal.LinearColor(1, 1, 1, 1))
+    suma = op(unreal.MaterialExpressionDotProduct, pw, unos, x - 1050, 760)
+    w = op(unreal.MaterialExpressionDivide, pw, suma, x - 900, 700)
+    wX, wY, wZ = (mascara(w, c, x - 750, 650 + i * 90) for i, c in enumerate("rgb"))
+
+    def textura(nombre, defecto, py, tipo):
+        """Devuelve (salida UV, salida triplanar) de la textura «nombre» (RGB)."""
+        def muestra(coord, dx, dy):
+            n = nodo(unreal.MaterialExpressionTextureSampleParameter2D, x + dx, py + dy)
+            n.set_editor_property("parameter_name", nombre)
+            n.set_editor_property("texture", _tex(defecto))
+            n.set_editor_property("sampler_type", tipo)
+            n.set_editor_property("group", "Texturas")
+            con(coord, "", n, "UVs")
+            return n
+        s_uv = muestra(uvt, 0, 0)
+        sx, sy, sz = muestra(uvX, -400, -150), muestra(uvY, -400, 0), muestra(uvZ, -400, 150)
+        mx = op(unreal.MaterialExpressionMultiply, sx, wX, x - 200, py - 150, sa="RGB")
+        my = op(unreal.MaterialExpressionMultiply, sy, wY, x - 200, py, sa="RGB")
+        mz = op(unreal.MaterialExpressionMultiply, sz, wZ, x - 200, py + 150, sa="RGB")
+        tri = op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionAdd, mx, my, x - 100, py), mz, x, py + 60)
+        return s_uv, (sx, sy, sz), tri
+
+    alb_uv, _, alb_tri = textura("Albedo", "/Engine/EngineMaterials/DefaultDiffuse", -900, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    nor_uv, (nX, nY, nZ), _ = textura("Normal", "/Engine/EngineMaterials/FlatNormal", 1300, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    ord_uv, _, ord_tri = textura("ORD", ruta_ord, 2200, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+
+    alb = interruptor(alb_tri, mascara(alb_uv, "rgb", x + 150, -800, "RGB"), x + 300, -900)
+    ord_ = interruptor(ord_tri, mascara(ord_uv, "rgb", x + 150, 2300, "RGB"), x + 300, 2200)
 
     # Color: desaturar → tinte → brillo → humedad
-    des = nodo(unreal.MaterialExpressionDesaturation, x + 300, -300)
-    MEL.connect_material_expressions(alb, "RGB", des, "")
-    fdes = escalar("Desaturacion", 0.85, x + 100, -160, "Paleta")
-    MEL.connect_material_expressions(fdes, "", des, "Fraction")
-
-    tinte = nodo(unreal.MaterialExpressionVectorParameter, x + 300, -480)
+    des = nodo(unreal.MaterialExpressionDesaturation, x + 600, -900)
+    con(alb, "", des)
+    fdes = escalar("Desaturacion", 0.85, x + 450, -760, "Paleta")
+    con(fdes, "", des, "Fraction")
+    tinte = nodo(unreal.MaterialExpressionVectorParameter, x + 600, -1080)
     tinte.set_editor_property("parameter_name", "Tinte")
     tinte.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
     tinte.set_editor_property("group", "Paleta")
-    col = nodo(unreal.MaterialExpressionMultiply, x + 550, -360)
-    MEL.connect_material_expressions(des, "", col, "A")
-    MEL.connect_material_expressions(tinte, "", col, "B")
-
-    brillo = escalar("Brillo", 1.0, x + 550, -200, "Paleta")
-    col2 = nodo(unreal.MaterialExpressionMultiply, x + 750, -320)
-    MEL.connect_material_expressions(col, "", col2, "A")
-    MEL.connect_material_expressions(brillo, "", col2, "B")
-
-    humedad = escalar("Humedad", 0.0, x + 750, -120, "Clima")
-    oscuro = nodo(unreal.MaterialExpressionMultiply, x + 950, -260)       # mojado = 60 % del color
-    MEL.connect_material_expressions(col2, "", oscuro, "A")
-    k = nodo(unreal.MaterialExpressionConstant, x + 950, -160); k.set_editor_property("r", 0.6)
-    MEL.connect_material_expressions(k, "", oscuro, "B")
-    base = nodo(unreal.MaterialExpressionLinearInterpolate, x + 1150, -320)
-    MEL.connect_material_expressions(col2, "", base, "A")
-    MEL.connect_material_expressions(oscuro, "", base, "B")
-    MEL.connect_material_expressions(humedad, "", base, "Alpha")
+    col = op(unreal.MaterialExpressionMultiply, des, tinte, x + 850, -960)
+    brillo = escalar("Brillo", 1.0, x + 850, -800, "Paleta")
+    col2 = op(unreal.MaterialExpressionMultiply, col, brillo, x + 1050, -920)
+    humedad = escalar("Humedad", 0.0, x + 1050, -720, "Clima")
+    oscuro = op(unreal.MaterialExpressionMultiply, col2, constante(0.6, x + 1250, -760), x + 1250, -860)   # mojado = 60 % del color
+    base = nodo(unreal.MaterialExpressionLinearInterpolate, x + 1450, -920)
+    con(col2, "", base, "A"); con(oscuro, "", base, "B"); con(humedad, "", base, "Alpha")
     MEL.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
     # Rugosidad: ORD.G × multiplicador, y la humedad la baja hasta 0,15
-    rmul = escalar("Rugosidad", 1.0, x + 300, 640, "Superficie")
-    rug = nodo(unreal.MaterialExpressionMultiply, x + 550, 520)
-    MEL.connect_material_expressions(ord_, "G", rug, "A")
-    MEL.connect_material_expressions(rmul, "", rug, "B")
-    k2 = nodo(unreal.MaterialExpressionConstant, x + 750, 640); k2.set_editor_property("r", 0.15)
-    rfin = nodo(unreal.MaterialExpressionLinearInterpolate, x + 950, 520)
-    MEL.connect_material_expressions(rug, "", rfin, "A")
-    MEL.connect_material_expressions(k2, "", rfin, "B")
-    MEL.connect_material_expressions(humedad, "", rfin, "Alpha")
+    rmul = escalar("Rugosidad", 1.0, x + 600, 2400, "Superficie")
+    rug = op(unreal.MaterialExpressionMultiply, mascara(ord_, "g", x + 450, 2250), rmul, x + 800, 2300)
+    rfin = nodo(unreal.MaterialExpressionLinearInterpolate, x + 1000, 2300)
+    con(rug, "", rfin, "A"); con(constante(0.15, x + 800, 2450), "", rfin, "B"); con(humedad, "", rfin, "Alpha")
     MEL.connect_material_property(rfin, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    MEL.connect_material_property(mascara(ord_, "r", x + 450, 2150), "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
 
-    # Oclusión y normal (con intensidad)
-    MEL.connect_material_property(ord_, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
-    fnor = escalar("Intensidad_normal", 1.0, x + 300, 260, "Superficie")
-    nflat = nodo(unreal.MaterialExpressionConstant3Vector, x + 300, 360)
+    # Normal. UV: lerp(plano, textura, intensidad) en espacio tangente.
+    fnor = escalar("Intensidad_normal", 1.0, x + 300, 1000, "Superficie")
+    nflat = nodo(unreal.MaterialExpressionConstant3Vector, x + 300, 1100)
     nflat.set_editor_property("constant", unreal.LinearColor(0, 0, 1, 1))
-    nfin = nodo(unreal.MaterialExpressionLinearInterpolate, x + 550, 160)
-    MEL.connect_material_expressions(nflat, "", nfin, "A")
-    MEL.connect_material_expressions(nor, "RGB", nfin, "B")
-    MEL.connect_material_expressions(fnor, "", nfin, "Alpha")
+    n_uv = nodo(unreal.MaterialExpressionLinearInterpolate, x + 550, 1050)
+    con(nflat, "", n_uv, "A"); con(nor_uv, "RGB", n_uv, "B"); con(fnor, "", n_uv, "Alpha")
+    # Triplanar: el relieve de cada proyección se suma a la normal del vértice en el mundo («UDN») y se pasa a tangente.
+    cero = constante(0.0, x + 100, 1500)
+    pX = unir(cero, mascara(nX, "rg", x + 100, 1400, "RGB"), x + 250, 1400)                                  # (0, n.x, n.y)
+    pY = unir(unir(mascara(nY, "r", x + 100, 1550, "RGB"), cero, x + 200, 1550), mascara(nY, "g", x + 100, 1620, "RGB"), x + 300, 1560)  # (n.x, 0, n.y)
+    pZ = unir(mascara(nZ, "rg", x + 100, 1700, "RGB"), cero, x + 250, 1700)                                  # (n.x, n.y, 0)
+    sX = op(unreal.MaterialExpressionMultiply, pX, wX, x + 400, 1400)
+    sY = op(unreal.MaterialExpressionMultiply, pY, wY, x + 400, 1550)
+    sZ = op(unreal.MaterialExpressionMultiply, pZ, wZ, x + 400, 1700)
+    pert = op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionAdd, sX, sY, x + 500, 1450), sZ, x + 600, 1550)
+    pert = op(unreal.MaterialExpressionMultiply, pert, fnor, x + 700, 1550)
+    nmundo = op(unreal.MaterialExpressionAdd, vn, pert, x + 800, 1500)
+    nnorm = nodo(unreal.MaterialExpressionNormalize, x + 900, 1500); con(nmundo, "", nnorm)
+    ntan = nodo(unreal.MaterialExpressionTransform, x + 1000, 1500); con(nnorm, "", ntan)
+    ntan.set_editor_property("transform_source_type", unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD)
+    ntan.set_editor_property("transform_type", unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
+    nfin = interruptor(ntan, n_uv, x + 1200, 1200)
     MEL.connect_material_property(nfin, "", unreal.MaterialProperty.MP_NORMAL)
 
     MEL.layout_material_expressions(m)

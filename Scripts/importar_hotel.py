@@ -5,6 +5,7 @@ Antes:  blender -b ".../grand_hotel_heinrich_v3_realismo.blend" --python blender
 Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, crea instancias y coloca)
                        py ".../Scripts/importar_hotel.py" colocar    (sólo vuelve a colocar los actores)
                        py ".../Scripts/importar_hotel.py" colores    (vuelve a teñir las instancias con materiales.json)
+                       py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB)
 
 · Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender.
 · Una instancia de M_Oakhaven_Superficie por hueco de material, en /Game/Efige/Hotel/Materiales, con el color
@@ -39,6 +40,15 @@ SUELO_MAX = {"HOT_Grava": 0.09, "HOT_Cesped_muerto": 0.08, "HOT_Seto_muerto": 0.
              "REA_Hierba_seca": 0.08, "HOT_Hiedra_seca": 0.08,
              "HOT_Pizarra": 0.045}   # (y la pizarra: oscura, mate, como en el plano v3)
 COLOR_FIJO = {"HOT_Ladrillo_rojo_bandas_crema": "#8C3B2B"}   # el rojo del ladrillo (blender_hotel_v3.mat_ladrillo)
+# Megascans ya descargados (fab_manifiesto.json → ruta_ue). Se proyectan desde el mundo: las mallas de Blender
+# no tienen UV. Tamano_mundo_m = metros que cubre una repetición de la textura (las superficies de Megascans miden ~2 m).
+FAB = "/Game/Fab/Megascans/Surfaces"
+TEXTURAS_FAB = {
+    "HOT_Ladrillo_rojo_bandas_crema": dict(base=FAB + "/Brick_Wall_Worn_sexkaitb/Medium/sexkaitb_tier_2/Textures/T_sexkaitb_2K",
+                                           tamano=2.0, desaturacion=0.0, tinte=(1.0, 0.92, 0.9), brillo=1.0, rugosidad=1.0),
+    "HOT_Pizarra": dict(base=FAB + "/Slate_Roof_tbjjcgor/Medium/tbjjcgor_tier_2/Textures/T_tbjjcgor_2K",
+                        tamano=2.0, desaturacion=0.85, tinte=(0.92, 0.95, 1.0), brillo=0.8, rugosidad=1.0, humedad=0.35),
+}
 EAL = unreal.EditorAssetLibrary
 EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
@@ -168,16 +178,50 @@ def colocar(nombres):
     unreal.log("Oakhaven · hotel: colocados %d actores en %s" % (len(nombres), CARPETA))
 
 
+def texturas_fab():
+    """Pone las texturas de Megascans en las instancias del hotel que ya las tienen descargadas."""
+    MEL = unreal.MaterialEditingLibrary
+    for nombre, f in TEXTURAS_FAB.items():
+        texs = {k: unreal.load_asset(f["base"] + suf) for k, suf in (("Albedo", "_B"), ("Normal", "_N"), ("ORD", "_ORM"))}
+        if not all(texs.values()):
+            unreal.log_warning("Oakhaven · hotel: faltan texturas de %s (%s)" % (nombre, f["base"])); continue
+        for k, t in texs.items():
+            unreal.log("Oakhaven · hotel: %s %s srgb=%s compresión=%s virtual=%s" % (nombre, k, t.get_editor_property("srgb"),
+                       t.get_editor_property("compression_settings"), t.get_editor_property("virtual_texture_streaming")))
+            if t.get_editor_property("virtual_texture_streaming"):
+                t.set_editor_property("virtual_texture_streaming", False)     # el maestro usa muestreadores normales
+                EAL.save_asset(t.get_path_name().split(".")[0], only_if_is_dirty=False)
+        ruta = "%s/MI_Hotel_%s" % (MATS, nombre)
+        mi = unreal.load_asset(ruta)
+        for k, t in texs.items():
+            MEL.set_material_instance_texture_parameter_value(mi, k, t)
+        MEL.set_material_instance_static_switch_parameter_value(mi, "Proyeccion_mundo", True)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Tamano_mundo_m", f["tamano"])
+        MEL.set_material_instance_scalar_parameter_value(mi, "Desaturacion", f["desaturacion"])
+        MEL.set_material_instance_scalar_parameter_value(mi, "Brillo", f["brillo"])
+        MEL.set_material_instance_scalar_parameter_value(mi, "Rugosidad", f["rugosidad"])
+        MEL.set_material_instance_scalar_parameter_value(mi, "Humedad", f.get("humedad", 0.0))
+        MEL.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(*f["tinte"], 1))
+        MEL.update_material_instance(mi)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
+        unreal.log("Oakhaven · hotel: %s con texturas de Fab" % nombre)
+
+
 modo = sys.argv[1] if len(sys.argv) > 1 else ""
 colores = json.load(open(os.path.join(FUENTES, "materiales.json"), encoding="utf-8"))
 colores.pop("REA_Niebla", None)
+if modo == "fab":
+    texturas_fab()
+    raise SystemExit
 if modo == "colores":
     instancias(colores, recolorear=True)
+    texturas_fab()                      # las que tienen Megascans no se quedan con el color plano
     unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
     raise SystemExit
 if modo == "colocar":
     nombres = [f[:-4] for f in sorted(os.listdir(FUENTES)) if f.endswith(".fbx")]
 else:
     instancias(colores)
+    texturas_fab()
     nombres = importar_mallas()
 colocar(nombres)
