@@ -1,0 +1,417 @@
+# -*- coding: utf-8 -*-
+"""
+LA EFIGE · Blockout de Oakhaven para Unreal Engine 5.8
+=====================================================
+Coloca el pueblo entero en bloques a partir de la geometría del plano (geo_pueblo.py → oakhaven.json):
+casas, calles, plaza y roble, hotel, capilla, cementerio, estación, invernaderos, Calle del Tejo,
+arroyo, rótulos y un PlayerStart en la verja del hotel. Es idempotente: al volver a ejecutarlo
+borra lo que creó antes (etiqueta «OakhavenBlockout») y lo vuelve a colocar.
+
+Ejes (los mismos que el plano):  X de Unreal = norte · Y de Unreal = este · Z = arriba · 1 m = 100 uu.
+Origen = el tronco del roble. Cotas: suelo de la plaza = 0.
+
+Uso: Output Log → modo «Python» →   py "RUTA/construir_oakhaven.py"
+     (o Tools → Execute Python Script…). Necesita el plugin «Python Editor Script Plugin».
+     oakhaven.json tiene que estar en la misma carpeta que este script.
+Antes: importar el Landscape (ver LEEME_blockout.md). El script comprueba al final que el
+terreno coincide con estas cotas y avisa si está girado o desplazado.
+"""
+import json, math, os, random
+import unreal
+
+ETIQUETA = "OakhavenBlockout"
+RAIZ = "Oakhaven"
+RUTA_MAT = "/Game/Efige/Blockout/Materiales"
+AQUI = os.path.dirname(os.path.abspath(__file__))
+D = json.load(open(os.path.join(AQUI, "oakhaven.json"), encoding="utf-8"))
+
+# ── RELIEVE: copia exacta de geo_pueblo.cota (el heightmap sale de la misma función) ──
+def _g(x, y, cx, cy, sx, sy):
+    a = (x - cx) / sx; b = (y - cy) / sy
+    return math.exp(-(a * a + b * b))
+
+def _segd(px, py, ax, ay, bx, by):
+    vx, vy = bx - ax, by - ay
+    t = ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)
+    t = max(0.0, min(1.0, t))
+    return math.hypot(px - (ax + t * vx), py - (ay + t * vy))
+
+def _dpoly(px, py, pts):
+    return min(_segd(px, py, *pts[i], *pts[i + 1]) for i in range(len(pts) - 1))
+
+def _cota0(x, y):
+    z = 0.024 * (y - x) * 0.5 + 0.012 * y
+    z += 15 * _g(x, y, 15, 395, 200, 115) + 44 * _g(x, y, -360, 300, 210, 150) + 11 * _g(x, y, -386, 362, 70, 48)
+    z += 14 * _g(x, y, 360, 420, 230, 160) + 10 * _g(x, y, -560, -330, 220, 170)
+    z -= 4.0 * _g(x, y, 0, 0, 85, 85)
+    da = _dpoly(x, y, D["arroyo"]) / 22.0
+    z -= 5.0 * math.exp(-da * da)
+    return z
+
+_Z0 = _cota0(0.0, 0.0)
+def cota(x, y):
+    """x = este, y = norte (metros) → cota en metros."""
+    return _cota0(x, y) - _Z0
+
+# ── CONVERSIONES ──
+def ue(x_este, y_norte, z):
+    return unreal.Vector(y_norte * 100.0, x_este * 100.0, z * 100.0)
+
+def yaw_de(ang_mat_deg):
+    """Ángulo matemático del plano (desde el este, antihorario) → yaw de Unreal (desde el norte, horario)."""
+    return 90.0 - ang_mat_deg
+
+def rect_rot(cx, cy, w, h, ang):
+    a = math.radians(ang); c, s = math.cos(a), math.sin(a)
+    return [(cx + dx * c - dy * s, cy + dx * s + dy * c) for dx, dy in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2))]
+
+def rect_de_poligono(p):
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = p
+    cx, cy = (x0 + x1 + x2 + x3) / 4, (y0 + y1 + y2 + y3) / 4
+    w = math.hypot(x1 - x0, y1 - y0); d = math.hypot(x2 - x1, y2 - y1)
+    return cx, cy, w, d, math.degrees(math.atan2(y1 - y0, x1 - x0))
+
+def densa(pts, paso):
+    out = [tuple(pts[0])]
+    for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+        n = max(1, int(math.ceil(math.hypot(bx - ax, by - ay) / paso)))
+        for k in range(1, n + 1):
+            out.append((ax + (bx - ax) * k / n, ay + (by - ay) * k / n))
+    return out
+
+def dentro(x, y, P):
+    ins = False; j = len(P) - 1
+    for i in range(len(P)):
+        xi, yi = P[i]; xj, yj = P[j]
+        if (yi > y) != (yj > y) and x < xi + (y - yi) * (xj - xi) / (yj - yi): ins = not ins
+        j = i
+    return ins
+
+# ── MALLAS DEL MOTOR Y MATERIALES ──
+EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+ATOOLS = unreal.AssetToolsHelpers.get_asset_tools()
+MEL = unreal.MaterialEditingLibrary
+
+def _malla(ruta):
+    m = unreal.load_asset(ruta)
+    bb = m.get_bounding_box()
+    mn, mx = bb.min, bb.max
+    tam = unreal.Vector(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z)
+    centro = unreal.Vector((mx.x + mn.x) / 2, (mx.y + mn.y) / 2, (mx.z + mn.z) / 2)
+    return m, tam, centro
+
+CUBO = _malla("/Engine/BasicShapes/Cube.Cube")
+CILINDRO = _malla("/Engine/BasicShapes/Cylinder.Cylinder")
+CONO = _malla("/Engine/BasicShapes/Cone.Cone")
+
+COLORES = {  # tonos de las paletas de 04-arte, aclarados para que el blockout se lea
+    "casa": (0.36, 0.40, 0.43), "casa_res": (0.43, 0.46, 0.48), "tejado": (0.16, 0.19, 0.22), "cobertizo": (0.30, 0.31, 0.32),
+    "calle": (0.20, 0.23, 0.26), "carretera": (0.26, 0.28, 0.30), "senda": (0.33, 0.31, 0.27), "plaza": (0.30, 0.33, 0.35),
+    "anillo": (0.02, 0.02, 0.03), "roble": (0.01, 0.01, 0.01), "hotel": (0.42, 0.17, 0.13), "hotel_tejado": (0.10, 0.09, 0.10),
+    "piedra": (0.45, 0.46, 0.44), "piedra_osc": (0.22, 0.23, 0.22), "civico": (0.50, 0.48, 0.42), "ladrillo": (0.40, 0.24, 0.17),
+    "vidrio": (0.30, 0.48, 0.16), "verde": (0.25, 0.40, 0.14), "andrew": (0.55, 0.40, 0.22), "agua": (0.05, 0.12, 0.12),
+    "lapida": (0.55, 0.56, 0.55), "tejo": (0.03, 0.05, 0.04), "fosa": (0.0, 0.0, 0.0),
+}
+
+def _material_base():
+    ruta = RUTA_MAT + "/M_Blockout"
+    if unreal.EditorAssetLibrary.does_asset_exist(ruta):
+        return unreal.load_asset(ruta)
+    mat = ATOOLS.create_asset("M_Blockout", RUTA_MAT, unreal.Material, unreal.MaterialFactoryNew())
+    col = MEL.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -400, 0)
+    col.set_editor_property("parameter_name", "Color")
+    col.set_editor_property("default_value", unreal.LinearColor(0.4, 0.4, 0.4, 1.0))
+    MEL.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rug = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 200)
+    rug.set_editor_property("r", 0.9)
+    MEL.connect_material_property(rug, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(ruta)
+    return mat
+
+_MATS = {}
+def mat(nombre):
+    if nombre in _MATS: return _MATS[nombre]
+    ruta = "%s/MI_Blockout_%s" % (RUTA_MAT, nombre)
+    if unreal.EditorAssetLibrary.does_asset_exist(ruta):
+        mi = unreal.load_asset(ruta)
+    else:
+        mi = ATOOLS.create_asset("MI_Blockout_" + nombre, RUTA_MAT, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        MEL.set_material_instance_parent(mi, BASE)
+    r, g, b = COLORES[nombre]
+    MEL.set_material_instance_vector_parameter_value(mi, "Color", unreal.LinearColor(r, g, b, 1.0))
+    unreal.EditorAssetLibrary.save_asset(ruta)
+    _MATS[nombre] = mi
+    return mi
+
+# ── COLOCAR ──
+CONTADOR = {"n": 0}
+def pieza(malla, centro_m, tam_m, rot, material, carpeta, nombre, etiquetas=()):
+    """Coloca una malla básica para que su caja ocupe tam_m (metros) centrada en centro_m, con la rotación rot."""
+    m, tam, off = malla
+    esc = unreal.Vector(tam_m[0] * 100.0 / tam.x, tam_m[1] * 100.0 / tam.y, tam_m[2] * 100.0 / tam.z)
+    off_esc = unreal.Vector(off.x * esc.x, off.y * esc.y, off.z * esc.z)
+    loc = ue(*centro_m) - rot.rotate_vector(off_esc)
+    a = EAS.spawn_actor_from_object(m, loc, rot)
+    a.set_actor_scale3d(esc)
+    a.static_mesh_component.set_material(0, mat(material))
+    a.set_actor_label(nombre)
+    a.set_folder_path("%s/%s" % (RAIZ, carpeta))
+    a.set_editor_property("tags", [unreal.Name(ETIQUETA)] + [unreal.Name(t) for t in etiquetas])
+    CONTADOR["n"] += 1
+    return a
+
+def rot(yaw=0.0, pitch=0.0, roll=0.0):
+    return unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw)
+
+def bloque(cx, cy, w, d, ang, h, tejado, m_muro, m_tejado, carpeta, nombre, hundir=1.2, etiquetas=()):
+    """Edificio: caja + tejado. ang = ángulo matemático del lado w. tejado: 'dos' (a dos aguas, 45°), 'cono' o 'plano'."""
+    esq = rect_rot(cx, cy, w, d, ang)
+    zs = [cota(x, y) for x, y in esq]
+    base, techo = min(zs) - hundir, max(zs) + h
+    y_ = yaw_de(ang)
+    pieza(CUBO, (cx, cy, (base + techo) / 2), (w, d, techo - base), rot(y_), m_muro, carpeta, nombre, etiquetas)
+    if tejado == "dos":
+        if w >= d:
+            s = d / math.sqrt(2); pieza(CUBO, (cx, cy, techo), (w, s, s), rot(y_, roll=45), m_tejado, carpeta, nombre + "_tejado", etiquetas)
+        else:
+            s = w / math.sqrt(2); pieza(CUBO, (cx, cy, techo), (s, d, s), rot(y_, pitch=45), m_tejado, carpeta, nombre + "_tejado", etiquetas)
+    elif tejado == "cono":
+        lado = max(w, d) * 1.15
+        pieza(CONO, (cx, cy, techo + max(w, d) * 0.5), (lado, lado, max(w, d)), rot(y_), m_tejado, carpeta, nombre + "_tejado", etiquetas)
+    return techo
+
+def tira(pts, ancho, material, carpeta, nombre, paso=10.0, grosor=0.6, sobre=0.15):
+    """Cinta sobre el terreno (calles, arroyo): cajas finas de ≤ paso metros que siguen la pendiente."""
+    d = densa(pts, paso)
+    for k, ((ax, ay), (bx, by)) in enumerate(zip(d[:-1], d[1:])):
+        L = math.hypot(bx - ax, by - ay)
+        if L < 0.05: continue
+        za, zb = cota(ax, ay), cota(bx, by)
+        ang = math.degrees(math.atan2(by - ay, bx - ax))
+        incl = math.degrees(math.atan2(zb - za, L))
+        pieza(CUBO, ((ax + bx) / 2, (ay + by) / 2, (za + zb) / 2 + sobre - grosor / 2 + 0.3),
+              (L + ancho * 0.5, ancho, grosor), rot(yaw_de(ang), pitch=incl), material, carpeta, "%s_%02d" % (nombre, k))
+
+def rotulo(x, y, texto, alto=14.0, tam=900.0, carpeta="Rotulos", color=(1.0, 0.93, 0.75)):
+    z = cota(x, y) + alto
+    a = EAS.spawn_actor_from_class(unreal.TextRenderActor, ue(x, y, z), rot(180.0))
+    c = a.text_render
+    try: c.set_text(texto)
+    except Exception: c.set_editor_property("text", unreal.Text(texto))
+    c.set_editor_property("world_size", tam)
+    try: c.set_editor_property("horizontal_alignment", unreal.HorizTextAligment.EHTA_CENTER)
+    except Exception: pass
+    c.set_editor_property("text_render_color", unreal.Color(r=int(color[0] * 255), g=int(color[1] * 255), b=int(color[2] * 255), a=255))
+    a.set_actor_label("Rotulo_" + texto)
+    a.set_folder_path("%s/%s" % (RAIZ, carpeta))
+    a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+    CONTADOR["n"] += 1
+
+def rotacion_para_eje(dx, dy, dz):
+    """Rotador que lleva el eje Z local (el de un cilindro) a la dirección (dx este, dy norte, dz arriba). Lo prueba en el motor."""
+    objetivo = unreal.Vector(dy, dx, dz); objetivo = objetivo / objetivo.length()
+    mejor, err = None, 9.0
+    incl = math.degrees(math.acos(max(-1.0, min(1.0, objetivo.z))))
+    rumbo = math.degrees(math.atan2(objetivo.y, objetivo.x))
+    for p in (incl, -incl):
+        for y_ in (rumbo, rumbo + 180.0):
+            r = rot(y_, pitch=p)
+            v = r.rotate_vector(unreal.Vector(0, 0, 1))
+            e = (v - objetivo).length()
+            if e < err: mejor, err = r, e
+    return mejor
+
+# ── LIMPIAR LO ANTERIOR ──
+def limpiar():
+    viejos = [a for a in EAS.get_all_level_actors() if unreal.Name(ETIQUETA) in list(a.tags)]
+    if viejos:
+        EAS.destroy_actors(viejos)
+    unreal.log("Oakhaven: borrados %d actores del blockout anterior" % len(viejos))
+
+# ── EL PUEBLO ──
+def construir():
+    limpiar()
+    comprobar_terreno()   # antes de colocar nada, para que el rayo sólo toque el Landscape
+    casas = D["casas"]
+    tareas = 13
+    with unreal.ScopedSlowTask(tareas, "Levantando Oakhaven…") as tarea:
+        tarea.make_dialog(True)
+
+        tarea.enter_progress_frame(1, "Calles y arroyo")
+        for k, c in D["calles"].items():
+            m = {"carretera": "carretera", "senda": "senda"}.get(c["tipo"], "calle")
+            ancho = c["w"] * (0.75 if c["tipo"] == "senda" else 1.0)
+            tira(c["pts"], ancho, m, "Calles", k)
+        tira(D["arroyo"], 6.0, "agua", "Arroyo", "arroyo", paso=14.0, grosor=0.4, sobre=-0.1)
+
+        tarea.enter_progress_frame(1, "Plaza y roble")
+        z_plaza = max(cota(x, y) for x, y in D["plaza"]) + 0.35
+        pieza(CILINDRO, (0, 0, z_plaza - 1.5), (72, 72, 3.0), rot(), "plaza", "Plaza", "Plaza_del_Roble")
+        pieza(CILINDRO, (0, 0, z_plaza + 0.05), (2 * D["k"]["anillo"], 2 * D["k"]["anillo"], 0.1), rot(), "anillo", "Plaza", "Anillo_8m")
+        for hora, rb, casa, ofr in D["casasAnillo"]:
+            x, y = 6.8 * math.sin(math.radians(rb)), 6.8 * math.cos(math.radians(rb))
+            pieza(CUBO, (x, y, z_plaza + 0.12), (1.4, 1.4, 0.14), rot(rb), "piedra", "Plaza", "Adoquin_%s_%s" % (hora, casa))
+        pieza(CILINDRO, (0, 0, z_plaza + 3.5), (2.6, 2.6, 7.0), rot(), "roble", "Plaza", "Roble_tronco")
+        for i in range(6):
+            rb = i * 60 + 17; t = 30 + (i % 2) * 9
+            dx = math.sin(math.radians(t)) * math.sin(math.radians(rb)); dy = math.sin(math.radians(t)) * math.cos(math.radians(rb)); dz = math.cos(math.radians(t))
+            L = 9.0 if i not in (0, 5) else 7.0
+            c = (dx * L / 2, dy * L / 2, z_plaza + 6.5 + dz * L / 2)
+            pieza(CILINDRO, c, (0.9, 0.9, L), rotacion_para_eje(dx, dy, dz), "roble", "Plaza", "Roble_dedo_%d" % (i + 1))
+        bloque(25, 43, 20, 13, -30, 11, "dos", "civico", "piedra_osc", "Plaza", "Ayuntamiento")
+        cx, cy, w, d, a = rect_de_poligono([(100, -2), (134, -2), (134, 26), (100, 26)])
+        pieza(CUBO, (117, 12, cota(117, 12) + 0.1), (34, 28, 0.5), rot(), "plaza", "Plaza", "Placita")
+
+        tarea.enter_progress_frame(4, "Casas (%d)" % len(casas))
+        rnd = random.Random(1226)
+        for n, (cx, cy, w, d, ang, h, k) in enumerate(casas):
+            carpeta = "Casas/Casco viejo" if math.hypot(cx, cy) < 200 else "Casas/Afueras"
+            if k == 2:
+                bloque(cx, cy, w, d, math.degrees(ang), h, "plano", "cobertizo", "cobertizo", carpeta, "Cobertizo_%04d" % n)
+            else:
+                bloque(cx, cy, w, d, math.degrees(ang), h, "dos", "casa_res" if k == 1 else "casa", "tejado", carpeta, "Casa_%04d" % n)
+
+        tarea.enter_progress_frame(1, "Grand Hotel Heinrich")
+        H = D["hotel"]
+        for parte, h, tej in (("cuerpo", 14, "dos"), ("ala_o", 11.5, "dos"), ("ala_e", 11.5, "dos"), ("servicio", 8, "dos")):
+            cx, cy, w, d, a = rect_de_poligono(H[parte])
+            bloque(cx, cy, w, d, a, h, tej, "hotel", "hotel_tejado", "Hotel", "Hotel_" + parte)
+        cx, cy, w, d, a = rect_de_poligono(H["torre"]); bloque(cx, cy, w, d, a, 27, "cono", "hotel", "hotel_tejado", "Hotel", "Hotel_torre_5_54")
+        cx, cy, w, d, a = rect_de_poligono(H["porche"]); bloque(cx, cy, w, d, a, 4.5, "plano", "piedra", "piedra", "Hotel", "Hotel_porche")
+        tira([(10, 318), (10, 358)], 2.6, "senda", "Hotel", "Grava_40m", paso=5)
+        pieza(CILINDRO, (10, 338, cota(10, 338) + 0.15), (20, 20, 0.6), rot(), "senda", "Hotel", "Glorieta")
+        pieza(CILINDRO, (10, 338, cota(10, 338) + 0.7), (3.2, 3.2, 1.2), rot(), "piedra", "Hotel", "Fuente_seca")
+        pieza(CUBO, (-1, 356, cota(-1, 356) + 0.2), (70, 16, 0.6), rot(), "senda", "Hotel", "Explanada_carruajes")
+        for a_, b_ in ((-40, 6), (14, 62)):
+            bloque((a_ + b_) / 2, 318, b_ - a_, 0.5, 0, 2.2, "plano", "hotel_tejado", "hotel_tejado", "Hotel", "Verja_%d" % a_, hundir=0.5)
+
+        tarea.enter_progress_frame(1, "Estación")
+        ex, ey = 382.0, -212.0
+        angE = math.degrees(math.atan2(-210 + 275, 382 - 430)) + 180
+        cx, cy, w, d, a = rect_de_poligono(rect_rot(ex + 18, ey + 6, 34, 12, angE)); bloque(cx, cy, w, d, a, 5, "dos", "civico", "piedra_osc", "Estacion", "Estacion_edificio")
+        marq = rect_rot(ex + 6, ey - 8, 40, 7, angE); zm = max(cota(x, y) for x, y in marq) + 4.2
+        cx, cy, w, d, a = rect_de_poligono(marq)
+        pieza(CUBO, (cx, cy, zm), (w, d, 0.4), rot(yaw_de(a)), "piedra_osc", "Estacion", "Marquesina")
+        for i, (x, y) in enumerate(marq):
+            pieza(CUBO, (x, y, (cota(x, y) + zm) / 2), (0.4, 0.4, zm - cota(x, y)), rot(), "piedra_osc", "Estacion", "Poste_%d" % i)
+        pieza(CUBO, (ex + 6, ey - 8, cota(ex + 6, ey - 8) + 0.3), (40, 7, 0.6), rot(yaw_de(angE)), "plaza", "Estacion", "Anden")
+
+        tarea.enter_progress_frame(1, "Invernaderos Abramov")
+        bloque(45, -159, 58, 22, 0, 7.5, "plano", "ladrillo", "piedra_osc", "Invernaderos", "Nave_mercado_botica")
+        for n in range(6, 0, -1):
+            y = -60 - (6 - n) * 14.5
+            bloque(44, y - 4.75, 56, 9.5, 0, 3.2, "dos", "vidrio", "vidrio", "Invernaderos", "Invernadero_%d" % n, etiquetas=("invernadero",))
+
+        tarea.enter_progress_frame(1, "Procesión y San Cipriano")
+        for num, (x, y), lab, nota in D["estaciones"]:
+            nombre = "Estacion_procesion_" + ("hueco_6" if num == "—" else num)
+            bloque(x, y, 1.4, 0.6, -30, 2.6 if num != "—" else 2.2, "plano", "piedra", "piedra", "Procesion", nombre, hundir=0.3)
+        bloque(-322, 184, 26, 11, -30, 9, "dos", "piedra", "piedra_osc", "San Cipriano", "Capilla_nave")
+        bloque(-324, 183, 6, 17, -30, 8, "dos", "piedra", "piedra_osc", "San Cipriano", "Capilla_crucero")
+        bloque(-310.7, 177.5, 1.2, 5, -30, 17, "plano", "piedra", "piedra", "San Cipriano", "Espadana")
+        bloque(-306.5, 175.3, 4.5, 5, -30, 1.1, "plano", "piedra", "piedra", "San Cipriano", "Seis_escalones", hundir=0.5)
+        bloque(-298, 213, 15, 10, 30, 7, "dos", "casa", "tejado", "San Cipriano", "Casa_parroquial")
+        pieza(CUBO, (-300, 172, cota(-300, 172) + 0.15), (22, 16, 0.6), rot(yaw_de(-30)), "plaza", "San Cipriano", "Atrio")
+        for i, (x, y) in enumerate([(-292, 222), (-284, 210), (-306, 232), (-282, 196), (-318, 238), (-296, 236), (-276, 226), (-140, 70), (-130, 84), (-146, 92), (-458, 120)]):
+            pieza(CONO, (x, y, cota(x, y) + 4.3), (5.2, 5.2, 9.0), rot(), "tejo", "Tejos", "Tejo_%02d" % i)
+
+        tarea.enter_progress_frame(1, "Cementerio")
+        C = D["cementerio"]
+        for i in range(len(C)):
+            seg = densa([C[i], C[(i + 1) % len(C)]], 4.0)
+            for k, ((ax, ay), (bx, by)) in enumerate(zip(seg[:-1], seg[1:])):
+                mx_, my_ = (ax + bx) / 2, (ay + by) / 2
+                if math.hypot(mx_ + 338, my_ - 238) < 3 or math.hypot(mx_ + 410, my_ - 262) < 2.5: continue
+                ang = math.degrees(math.atan2(by - ay, bx - ax))
+                bloque(mx_, my_, math.hypot(bx - ax, by - ay) + 0.3, 0.6, ang, 2.4, "plano", "piedra", "piedra", "Cementerio/Muro", "Muro_%d_%02d" % (i, k), hundir=0.6)
+        za = cota(-338, 238)
+        for dx in (-2.6, 2.6):
+            pieza(CUBO, (-338 + dx * 0.82, 238 + dx * 0.57, za + 1.8), (0.7, 0.7, 5.6), rot(yaw_de(35)), "hotel_tejado", "Cementerio", "Arco_DESCANSO_pilar")
+        pieza(CUBO, (-338, 238, za + 4.55), (6.2, 0.5, 0.7), rot(yaw_de(35)), "hotel_tejado", "Cementerio", "Arco_DESCANSO")
+        bloque(-352, 254, 8, 5, 30, 3, "dos", "cobertizo", "tejado", "Cementerio", "Cobertizo_sepulturero")
+        bloque(-322, 246, 4, 4, 30, 2.6, "dos", "piedra", "piedra_osc", "Cementerio", "Caseta_esclusa")
+        pieza(CUBO, (-362, 264, cota(-362, 264) - 0.9), (1.6, 2.4, 2.0), rot(yaw_de(30)), "fosa", "Cementerio", "La_fosa_siempre_abierta")
+        pieza(CUBO, (-384, 344, cota(-384, 344) + 0.15), (2.4, 4.0, 0.5), rot(yaw_de(18)), "verde", "Cementerio", "Tumba_de_Margaretha")
+        rl = random.Random(1234); Cin = [(a * 0.96 - 364 * 0.04, b * 0.96 + 300 * 0.04) for a, b in C]; n = 0
+        for gx in range(-440, -300, 5):
+            for gy in range(240, 366, 6):
+                x = gx + (rl.random() - 0.5) * 1.5
+                if dentro(x, gy, Cin) and rl.random() < 0.65 and math.hypot(x + 384, gy - 344) > 10 and math.hypot(x + 352, gy - 254) > 8:
+                    pieza(CUBO, (x, gy, cota(x, gy) + 0.5), (0.8, 0.25, 1.2), rot(yaw_de(30 + (rl.random() - 0.5) * 16)), "lapida", "Cementerio/Lapidas", "Lapida_%03d" % n); n += 1
+
+        tarea.enter_progress_frame(1, "Casas con nombre")
+        bloque(262, 162, 11, 8, 45, 6, "dos", "andrew", "tejado", "Casas con nombre", "Casa_de_Andrew")
+        bloque(-478, 66, 13, 8, 10, 3.4, "dos", "casa", "tejado", "Casas con nombre", "Casa_vieja_Calle_del_Tejo")
+        pieza(CUBO, (-479.5, 46.5, cota(-479.5, 46.5) + 0.2), (24, 30, 0.6), rot(yaw_de(8)), "verde", "Casas con nombre", "Huerto_de_Margaretha")
+
+        tarea.enter_progress_frame(1, "Rótulos, luz y PlayerStart")
+        for x, y, t, alto in [(0, 0, "PLAZA DEL ROBLE", 22), (25, 43, "Ayuntamiento", 20), (12, 375, "GRAND HOTEL HEINRICH", 45),
+                              (382, -212, "Estación", 16), (44, -95, "Invernaderos Abramov", 14), (45, -159, "Mercado · botica", 16),
+                              (-322, 184, "San Cipriano", 26), (-298, 213, "Casa parroquial", 16), (-372, 300, "CEMENTERIO", 14),
+                              (-384, 344, "Margaretha", 6), (-478, 66, "La casa vieja · Calle del Tejo", 12), (262, 162, "Casa de Andrew", 12),
+                              (118, 10, "La placita", 8), (-150, 86, "Cuesta de la Procesión", 12), (-352, 254, "Sepulturero", 8)]:
+            rotulo(x, y, t, alto, 900 if t.isupper() else 600)
+        sol = EAS.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 50000), rot(30, pitch=-35))
+        try:
+            lc = sol.get_component_by_class(unreal.DirectionalLightComponent)
+            lc.set_editor_property("intensity", 1.5); lc.set_editor_property("cast_shadows", False)
+            lc.set_editor_property("atmosphere_sun_light", True)
+        except Exception as e:
+            unreal.log_warning("Luz: %s" % e)
+        for clase, nombre in ((unreal.SkyAtmosphere, "Cielo"), (unreal.SkyLight, "Luz_cielo"), (unreal.ExponentialHeightFog, "Niebla")):
+            a = EAS.spawn_actor_from_class(clase, unreal.Vector(0, 0, 0), rot())
+            a.set_actor_label(nombre); a.set_folder_path(RAIZ + "/Luz"); a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+            if clase == unreal.SkyLight:
+                try:
+                    sc = a.get_component_by_class(unreal.SkyLightComponent); sc.set_editor_property("real_time_capture", True)
+                except Exception: pass
+        sol.set_actor_label("Luz_gris_sin_sombra"); sol.set_folder_path(RAIZ + "/Luz"); sol.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+        ps = EAS.spawn_actor_from_class(unreal.PlayerStart, ue(10, 312, cota(10, 312) + 1.2), rot(0))
+        ps.set_actor_label("PlayerStart_verja_del_hotel"); ps.set_folder_path(RAIZ); ps.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+
+    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    unreal.log("Oakhaven: %d piezas colocadas." % CONTADOR["n"])
+
+# ── COMPROBACIÓN DEL LANDSCAPE ──
+def comprobar_terreno():
+    try:
+        mundo = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    except Exception:
+        mundo = unreal.EditorLevelLibrary.get_editor_world()
+    puntos = [("roble", 0, 0), ("portón del hotel", 10, 358), ("San Cipriano", -318, 182), ("tumba de Margaretha", -384, 344),
+              ("estación", 382, -212), ("casa vieja", -480, 52), ("arroyo", -515, 60), ("monte NE", 300, 400)]
+    errores = []
+    for nombre, x, y in puntos:
+        ini = ue(x, y, 400); fin = ue(x, y, -400)
+        hit = unreal.SystemLibrary.line_trace_single(mundo, ini, fin, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [],
+                                                     unreal.DrawDebugTrace.NONE, True)
+        if isinstance(hit, tuple):
+            hit = hit[1] if len(hit) > 1 and hit[0] else None
+        if not hit:
+            unreal.log_warning("Oakhaven · comprobación: no hay suelo bajo %s. ¿Falta importar el Landscape?" % nombre); continue
+        datos = hit.to_tuple(); z = None; actor = None
+        for v in datos:
+            if z is None and isinstance(v, unreal.Vector): z = v.z / 100.0
+            if isinstance(v, unreal.Actor): actor = v
+        if actor is not None and unreal.Name(ETIQUETA) in list(actor.tags):
+            continue  # ha tocado una pieza del blockout, no el terreno
+        esperado = cota(x, y)
+        errores.append(abs(z - esperado))
+        unreal.log("Oakhaven · %-20s terreno %+7.2f m · esperado %+7.2f m" % (nombre, z, esperado))
+    if errores:
+        peor = max(errores)
+        if peor < 1.0:
+            unreal.log("Oakhaven · TERRENO CORRECTO (error máximo %.2f m)." % peor)
+        else:
+            unreal.log_error("Oakhaven · EL TERRENO NO COINCIDE (error máximo %.1f m). Si el relieve parece girado, vuelve a importar "
+                             "Oakhaven_Heightmap_1009_TRASPUESTO.png. Si está desplazado, comprueba Location 0,0,0 y Scale 150/150/100." % peor)
+
+# Desde el Output Log: py ".../construir_oakhaven.py"            → construye todo
+#                     py ".../construir_oakhaven.py" comprobar  → sólo comprueba el terreno
+import sys
+if len(sys.argv) > 1 and sys.argv[1] == "comprobar":
+    comprobar_terreno()
+else:
+    BASE = _material_base()
+    construir()

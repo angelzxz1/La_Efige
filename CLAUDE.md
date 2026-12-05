@@ -15,7 +15,7 @@ Juego de terror narrativo en tercera persona, adaptación de la novela *La Efige
 - X de Unreal = **norte** · Y = **este** · Z = arriba · **1 m = 100 uu**.
 - Origen = el tronco del roble, en la plaza. Cota 0 = el suelo de la plaza.
 - Landscape: heightmap 1009 × 1009, Scale 150 / 150 / 100, Location 0,0,0.
-- Blockout: `10 Unreal/Blockout/construir_oakhaven.py`. Todo lo que coloca lleva la etiqueta `OakhavenBlockout` y cuelga de la carpeta **Oakhaven** del Outliner. Se puede volver a ejecutar: borra lo suyo y lo coloca de nuevo.
+- Blockout: `10 Unreal/La_Efige 5.8/Blockout/construir_oakhaven.py` (dentro del repo). Nivel: `/Game/Efige/Mapas/L_Oakhaven`. Todo lo que coloca lleva la etiqueta `OakhavenBlockout` y cuelga de la carpeta **Oakhaven** del Outliner. Se puede volver a ejecutar: borra lo suyo y lo coloca de nuevo.
 
 ## Reglas del juego que afectan al nivel (no se tocan)
 
