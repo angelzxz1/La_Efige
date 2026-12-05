@@ -104,12 +104,14 @@ CUBO = _malla("/Engine/BasicShapes/Cube.Cube")
 CILINDRO = _malla("/Engine/BasicShapes/Cylinder.Cylinder")
 CONO = _malla("/Engine/BasicShapes/Cone.Cone")
 
-COLORES = {  # tonos de las paletas de 04-arte, aclarados para que el blockout se lea
+COLORES = {  # tonos de las paletas de 04-arte, aclarados para que el blockout se lea.
+    # Valores lineales: la saturación de la paleta (≤ 12 % en exteriores) se mide en sRGB, como los hex.
+    # Plenos sólo hotel (ladrillo del Grand Hotel Heinrich), vidrio y verde (invernaderos y huerto de Margaretha).
     "casa": (0.36, 0.40, 0.43), "casa_res": (0.43, 0.46, 0.48), "tejado": (0.16, 0.19, 0.22), "cobertizo": (0.30, 0.31, 0.32),
     "calle": (0.20, 0.23, 0.26), "carretera": (0.26, 0.28, 0.30), "senda": (0.33, 0.31, 0.27), "plaza": (0.30, 0.33, 0.35),
     "anillo": (0.02, 0.02, 0.03), "roble": (0.01, 0.01, 0.01), "hotel": (0.42, 0.17, 0.13), "hotel_tejado": (0.10, 0.09, 0.10),
-    "piedra": (0.45, 0.46, 0.44), "piedra_osc": (0.22, 0.23, 0.22), "civico": (0.48, 0.48, 0.47), "ladrillo": (0.40, 0.24, 0.17),
-    "vidrio": (0.30, 0.48, 0.16), "verde": (0.25, 0.40, 0.14), "andrew": (0.55, 0.40, 0.22), "agua": (0.05, 0.12, 0.12),
+    "piedra": (0.45, 0.46, 0.44), "piedra_osc": (0.22, 0.23, 0.22), "civico": (0.48, 0.48, 0.47), "ladrillo": (0.27, 0.27, 0.26),
+    "vidrio": (0.30, 0.48, 0.16), "verde": (0.25, 0.40, 0.14), "andrew": (0.42, 0.42, 0.41), "agua": (0.05, 0.12, 0.12),
     "lapida": (0.55, 0.56, 0.55), "tejo": (0.03, 0.05, 0.04), "fosa": (0.0, 0.0, 0.0),
     "suelo": (0.10, 0.10, 0.10),
 }
