@@ -111,6 +111,7 @@ COLORES = {  # tonos de las paletas de 04-arte, aclarados para que el blockout s
     "piedra": (0.45, 0.46, 0.44), "piedra_osc": (0.22, 0.23, 0.22), "civico": (0.50, 0.48, 0.42), "ladrillo": (0.40, 0.24, 0.17),
     "vidrio": (0.30, 0.48, 0.16), "verde": (0.25, 0.40, 0.14), "andrew": (0.55, 0.40, 0.22), "agua": (0.05, 0.12, 0.12),
     "lapida": (0.55, 0.56, 0.55), "tejo": (0.03, 0.05, 0.04), "fosa": (0.0, 0.0, 0.0),
+    "suelo": (0.10, 0.10, 0.10),
 }
 
 def _material_base():
@@ -236,6 +237,84 @@ def limpiar():
     if viejos:
         EAS.destroy_actors(viejos)
     unreal.log("Oakhaven: borrados %d actores del blockout anterior" % len(viejos))
+
+# ── LUZ: cielo gris «de tapa», sin sol ni sombras (biblia §2.3 y checklist) ──
+# Cielo y niebla neutros (saturación 0); el suelo, más oscuro que el cielo. Exposición fija.
+LUZ = {
+    "sol_lux": 4.0,                      # luz difusa desde arriba: da forma, sin sombra ni disco de sol
+    "cielo_intensidad": 1.0,             # SkyLight (captura en tiempo real de la atmósfera gris)
+    "niebla_color": (0.36, 0.37, 0.38),  # gris frío, saturación < 5 %
+    "niebla_densidad": 0.035,
+    "exposicion": 0.0,                   # sesgo de exposición manual (EV)
+    "suelo": (0.10, 0.10, 0.10),         # Landscape: siempre más oscuro que el cielo
+}
+
+def _prop(obj, nombres, valor):
+    for n in nombres:
+        try:
+            obj.set_editor_property(n, valor); return True
+        except Exception:
+            pass
+    unreal.log_warning("Oakhaven · luz: no se pudo fijar %s en %s" % (nombres, obj.get_name()))
+    return False
+
+def _actor_luz(clase, nombre, loc=unreal.Vector(0, 0, 0), r=None):
+    a = EAS.spawn_actor_from_class(clase, loc, r or rot())
+    a.set_actor_label(nombre); a.set_folder_path(RAIZ + "/Luz"); a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+    return a
+
+def montar_luz():
+    """Borra la luz del blockout (carpeta Oakhaven/Luz) y la coloca de nuevo con los valores de LUZ."""
+    viejos = [a for a in EAS.get_all_level_actors()
+              if unreal.Name(ETIQUETA) in list(a.tags) and str(a.get_folder_path()).startswith(RAIZ + "/Luz")]
+    if viejos: EAS.destroy_actors(viejos)
+    gris = lambda c: unreal.LinearColor(c[0], c[1], c[2], 1.0)
+
+    # Luz cenital sin sombra: ilumina desde casi la vertical, como una tapa de nubes. Sin disco de sol.
+    sol = _actor_luz(unreal.DirectionalLight, "Luz_gris_sin_sombra", unreal.Vector(0, 0, 50000), rot(0, pitch=-75))
+    lc = sol.get_component_by_class(unreal.DirectionalLightComponent)
+    _prop(lc, ["intensity"], LUZ["sol_lux"]); _prop(lc, ["cast_shadows"], False)
+    _prop(lc, ["light_color"], unreal.Color(r=255, g=255, b=255, a=255))
+    _prop(lc, ["atmosphere_sun_light"], True)
+    _prop(lc, ["atmosphere_sun_disk_color_scale"], unreal.LinearColor(0, 0, 0, 1))
+    _prop(lc, ["light_source_angle"], 30.0)
+
+    # Atmósfera con dispersión neutra (sin azul) y mucha bruma: cielo gris uniforme.
+    cielo = _actor_luz(unreal.SkyAtmosphere, "Cielo_gris")
+    sc = cielo.get_component_by_class(unreal.SkyAtmosphereComponent)
+    _prop(sc, ["rayleigh_scattering"], unreal.LinearColor(0.6, 0.6, 0.6, 1.0))
+    _prop(sc, ["mie_scattering_scale"], 0.02)
+    _prop(sc, ["mie_absorption_scale"], 0.004)
+    _prop(sc, ["mie_anisotropy"], 0.2)
+    _prop(sc, ["ground_albedo"], unreal.Color(r=60, g=60, b=60, a=255))
+
+    luz_cielo = _actor_luz(unreal.SkyLight, "Luz_cielo")
+    slc = luz_cielo.get_component_by_class(unreal.SkyLightComponent)
+    _prop(slc, ["real_time_capture"], True); _prop(slc, ["intensity"], LUZ["cielo_intensidad"])
+    _prop(slc, ["cast_shadows"], False)
+
+    niebla = _actor_luz(unreal.ExponentialHeightFog, "Niebla_gris")
+    fc = niebla.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    _prop(fc, ["fog_density"], LUZ["niebla_densidad"]); _prop(fc, ["fog_height_falloff"], 0.05)
+    _prop(fc, ["fog_inscattering_luminance", "fog_inscattering_color"], gris(LUZ["niebla_color"]))
+    _prop(fc, ["sky_atmosphere_ambient_contribution_color_scale"], unreal.LinearColor(0, 0, 0, 1))
+    _prop(fc, ["fog_max_opacity"], 1.0); _prop(fc, ["start_distance"], 0.0)
+    _prop(fc, ["directional_inscattering_luminance", "directional_inscattering_color"], unreal.LinearColor(0, 0, 0, 1))
+
+    # Exposición fija: el gris no se aclara solo al mirar al suelo ni se oscurece al mirar al cielo.
+    pp = _actor_luz(unreal.PostProcessVolume, "Exposicion_fija")
+    pp.set_editor_property("unbound", True)
+    s = pp.settings
+    for k, v in (("override_auto_exposure_method", True), ("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL),
+                 ("override_auto_exposure_apply_physical_camera_exposure", True), ("auto_exposure_apply_physical_camera_exposure", False),
+                 ("override_auto_exposure_bias", True), ("auto_exposure_bias", LUZ["exposicion"])):
+        _prop(s, [k], v)
+    pp.set_editor_property("settings", s)
+
+    # El suelo: material de blockout oscuro en el Landscape.
+    for ls in [a for a in EAS.get_all_level_actors() if isinstance(a, unreal.LandscapeProxy)]:
+        _prop(ls, ["landscape_material"], mat("suelo"))
+    unreal.log("Oakhaven · luz gris montada (sin sombras, sin disco de sol, exposición fija).")
 
 # ── EL PUEBLO ──
 def construir():
@@ -365,21 +444,7 @@ def construir():
                               (-384, 344, "Margaretha", 6), (-478, 66, "La casa vieja · Calle del Tejo", 12), (262, 162, "Casa de Andrew", 12),
                               (118, 10, "La placita", 8), (-150, 86, "Cuesta de la Procesión", 12), (-352, 254, "Sepulturero", 8)]:
             rotulo(x, y, t, alto, 900 if t.isupper() else 600)
-        sol = EAS.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 50000), rot(30, pitch=-35))
-        try:
-            lc = sol.get_component_by_class(unreal.DirectionalLightComponent)
-            lc.set_editor_property("intensity", 1.5); lc.set_editor_property("cast_shadows", False)
-            lc.set_editor_property("atmosphere_sun_light", True)
-        except Exception as e:
-            unreal.log_warning("Luz: %s" % e)
-        for clase, nombre in ((unreal.SkyAtmosphere, "Cielo"), (unreal.SkyLight, "Luz_cielo"), (unreal.ExponentialHeightFog, "Niebla")):
-            a = EAS.spawn_actor_from_class(clase, unreal.Vector(0, 0, 0), rot())
-            a.set_actor_label(nombre); a.set_folder_path(RAIZ + "/Luz"); a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
-            if clase == unreal.SkyLight:
-                try:
-                    sc = a.get_component_by_class(unreal.SkyLightComponent); sc.set_editor_property("real_time_capture", True)
-                except Exception: pass
-        sol.set_actor_label("Luz_gris_sin_sombra"); sol.set_folder_path(RAIZ + "/Luz"); sol.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+        montar_luz()
         ps = EAS.spawn_actor_from_class(unreal.PlayerStart, ue(10, 312, cota(10, 312) + 1.2), rot(0))
         ps.set_actor_label("PlayerStart_verja_del_hotel"); ps.set_folder_path(RAIZ); ps.set_editor_property("tags", [unreal.Name(ETIQUETA)])
 
@@ -435,5 +500,9 @@ def comprobar_terreno():
 import sys
 if len(sys.argv) > 1 and sys.argv[1] == "comprobar":
     comprobar_terreno()
+elif len(sys.argv) > 1 and sys.argv[1] == "luz":   # py ".../construir_oakhaven.py" luz → sólo rehace la luz
+    BASE = _material_base()
+    montar_luz()
+    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
 else:
     construir()
