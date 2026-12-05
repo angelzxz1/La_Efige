@@ -1,0 +1,118 @@
+# -*- coding: utf-8 -*-
+"""LA EFIGE · Importa las hojas de puerta del Grand Hotel Heinrich y coloca un BP_Puerta_Hotel por hoja.
+
+Antes:  blender_exportar_hotel.py (saca SM_Puerta_*.fbx y puertas.json a Fuentes_3D/Hotel) y crear_bp_puerta.py.
+Luego, en el editor:   py ".../Scripts/puertas_hotel.py"            (importa las mallas y coloca las puertas)
+                       py ".../Scripts/puertas_hotel.py" colocar    (sólo vuelve a colocar los actores)
+
+· Mallas en /Game/Efige/Hotel/Puertas, con el origen en la BISAGRA (abajo, en el centro del grueso).
+· BP_Puerta_Hotel: la hoja gira en yaw alrededor del origen del actor. Funciones que se llaman desde fuera:
+  Interactuar (abre/cierra si no está Bloqueada), Abrir, Cerrar, Desbloquear. Variables por instancia:
+  Id_puerta, Sala, Nota, Abierta, Bloqueada, Sentido (±1), Angulo_apertura (°), Velocidad (°/s).
+· Estado inicial (de plano_v3.VANOS): puerta → libre; cerrada, tapiada (clavada) y oculta (enjalbegada) → Bloqueada.
+  Exteriores: el portón y la leñera, libres; el portón de carros y la de proveedores, bloqueadas.
+· Actores con la etiqueta OakhavenPuertas en la carpeta Oakhaven/Hotel/Puertas (importar_hotel.py no los toca).
+"""
+import os, sys, json, unreal
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+FUENTES = os.path.normpath(os.path.join(AQUI, "..", "..", "Fuentes_3D", "Hotel"))
+sys.path.insert(0, os.path.normpath(os.path.join(AQUI, "..", "Blockout")))
+import importlib, plano_v2; importlib.reload(plano_v2)
+
+MALLAS = "/Game/Efige/Hotel/Puertas"
+MATS = "/Game/Efige/Hotel/Materiales"
+BP = "/Game/Efige/Blueprints/BP_Puerta_Hotel"
+ETIQUETA = "OakhavenPuertas"
+CARPETA = "Oakhaven/Hotel/Puertas"
+FACHADA_Y = 232.0                        # igual que importar_hotel.py
+SUELO_Z = plano_v2.TERRAZA["z"] + 1.5
+EXTERIOR_BLOQUEADA = {"EXT_carros_izq", "EXT_carros_der", "EXT_proveedores"}
+EAL = unreal.EditorAssetLibrary
+EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+
+
+def importar():
+    tareas = []
+    for f in sorted(os.listdir(FUENTES)):
+        if not (f.startswith("SM_Puerta_") and f.endswith(".fbx")):
+            continue
+        ui = unreal.FbxImportUI()
+        ui.set_editor_property("import_mesh", True)
+        ui.set_editor_property("import_as_skeletal", False)
+        ui.set_editor_property("import_materials", False)
+        ui.set_editor_property("import_textures", False)
+        ui.set_editor_property("import_animations", False)
+        ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_STATIC_MESH)
+        sm = ui.get_editor_property("static_mesh_import_data")
+        sm.set_editor_property("combine_meshes", True)
+        sm.set_editor_property("auto_generate_collision", True)      # caja/convexa: la hoja se mueve
+        sm.set_editor_property("generate_lightmap_u_vs", False)
+        sm.set_editor_property("build_nanite", False)                 # piezas pequeñas y móviles
+        t = unreal.AssetImportTask()
+        t.filename = os.path.join(FUENTES, f); t.destination_path = MALLAS; t.destination_name = f[:-4]
+        t.replace_existing = True; t.automated = True; t.save = True; t.options = ui
+        tareas.append(t)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tareas)
+    for ruta in EAL.list_assets(MALLAS, recursive=True, include_folder=False):
+        if unreal.load_asset(ruta).get_class().get_name() in ("Material", "MaterialInstanceConstant"):
+            EAL.delete_asset(ruta)
+    hechas = [t.destination_name for t in tareas if EAL.does_asset_exist("%s/%s" % (MALLAS, t.destination_name))]
+    unreal.log("Oakhaven · puertas: %d de %d mallas importadas" % (len(hechas), len(tareas)))
+    for n in hechas:                                                   # materiales: las mismas instancias del hotel
+        ruta = "%s/%s" % (MALLAS, n); sm = unreal.load_asset(ruta); faltan = []
+        for i, m in enumerate(sm.get_editor_property("static_materials")):
+            slot = str(m.get_editor_property("material_slot_name")); mi = "%s/MI_Hotel_%s" % (MATS, slot)
+            if EAL.does_asset_exist(mi):
+                sm.set_material(i, unreal.load_asset(mi))
+            else:
+                faltan.append(slot)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
+        if faltan:
+            unreal.log_warning("Oakhaven · puertas: %s sin instancia para %s" % (n, faltan))
+
+
+def valores_por_defecto(clase):
+    cdo = unreal.get_default_object(clase)
+    for k, v in (("Sentido", 1.0), ("Angulo_apertura", 95.0), ("Velocidad", 110.0)):
+        cdo.set_editor_property(k, v)
+    EAL.save_asset(BP, only_if_is_dirty=False)
+
+
+def colocar():
+    for a in EAS.get_all_level_actors():
+        if unreal.Name(ETIQUETA) in a.tags:
+            EAS.destroy_actor(a)
+    clase = unreal.load_asset(BP).generated_class()
+    valores_por_defecto(clase)
+    puertas = json.load(open(os.path.join(FUENTES, "puertas.json"), encoding="utf-8"))
+    n = 0
+    for p in puertas:
+        este, norte, z = p["bisagra"]                     # m, marco del hotel (X este, Y norte, Z planta baja)
+        pos = unreal.Vector((FACHADA_Y + norte) * 100, este * 100, (SUELO_Z + z) * 100)
+        a = EAS.spawn_actor_from_class(clase, pos, unreal.Rotator(0, 0, p["yaw"]))
+        if a is None:
+            unreal.log_error("Oakhaven · puertas: no se pudo colocar %s" % p["id"]); continue
+        a.set_actor_label("Puerta_" + p["id"])
+        a.set_folder_path(CARPETA)
+        a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
+        a.root_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+        hoja = [c for c in a.get_components_by_class(unreal.StaticMeshComponent) if c.get_name().startswith("Hoja")][0]
+        hoja.set_static_mesh(unreal.load_asset("%s/%s" % (MALLAS, p["malla"])))
+        hoja.set_mobility(unreal.ComponentMobility.MOVABLE)
+        hoja.set_relative_scale3d(unreal.Vector(1, p["escala_y"], 1))
+        bloqueada = p["estado"] in ("cerrada", "clavada", "oculta") if p["tipo"] != "exterior" else p["id"] in EXTERIOR_BLOQUEADA
+        a.set_editor_property("Id_puerta", p["id"])
+        a.set_editor_property("Sala", p["sala"])
+        a.set_editor_property("Nota", p["nota"])
+        a.set_editor_property("Sentido", float(p["sentido"]))
+        a.set_editor_property("Abierta", False)
+        a.set_editor_property("Bloqueada", bloqueada)
+        n += 1
+    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    unreal.log("Oakhaven · puertas: colocadas %d de %d en %s" % (n, len(puertas), CARPETA))
+
+
+if (sys.argv[1] if len(sys.argv) > 1 else "") != "colocar":
+    importar()
+colocar()

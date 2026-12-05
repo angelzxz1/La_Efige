@@ -9,6 +9,7 @@ Uso (sin abrir Blender):
   cada hueco recibe una instancia de M_Oakhaven_Superficie.
 · Origen = centro del porche, a la altura del suelo de la planta baja (la grava queda a −1,5 m).
   Ejes del archivo de Blender: X este, Y norte, Z arriba, metros.
+· Las puertas salen aparte (exportar_puertas): una malla por hoja con el origen en la bisagra, y puertas.json.
 · No se exporta: los suelos de colores y las etiquetas de las plantas de trabajo, los Vecinos de referencia, la biblioteca oculta
   (plantillas de hojas), la niebla ni el terreno plano de Blender (el terreno es el Landscape).
 """
@@ -36,6 +37,12 @@ GRUPOS = {   # nombre del FBX: colecciones que entran
 }
 NO_MATERIALES = {"REA_Niebla"}   # piezas de niebla de Blender: no van al juego
 
+# Puertas: salen de las mallas del hotel y se exportan aparte, con el origen en la bisagra (ver exportar_puertas()).
+PUERTAS_OBJ = {"PB_Puertas_cerradas", "P1_Puertas_cerradas", "SO_Puertas_cerradas", "P1_Puertas_clavadas_tapiadas",
+               "PB_Puertas_clavadas_tapiadas", "PB_Puerta_enjalbegada", "PB_Puerta_de_servicio_bajo_la_escalera",
+               "HOT_Puerta_principal", "HOT_Puerta_principal_herrajes", "HOT_Puerta_G15", "HOT_Puerta_G20", "HOT_Puerta_G4"}
+GEO_V3 = os.path.normpath(os.path.join(os.path.dirname(bpy.data.filepath), "..", "..", "09 Planos", "v3", "geo_v3.json"))
+
 # Plano v2 del pueblo: 40 m de grava de la verja (y 191) al portón; en Blender eran ~56 m.
 # La verja y sus pilares se adelantan hasta y 191 (Blender Y −41) y todo lo que quedaba al sur se corta.
 MOVER = {"HOT_Verja_de_hierro": (0.0, 17.3, 0.0), "HOT_Pilares_de_la_verja": (0.0, 17.3, 0.0)}
@@ -50,7 +57,7 @@ def objetos(spec):
     obs = [o for o in c.objects if o.type in ("MESH", "CURVE", "FONT")]    # sólo los suyos, no los de las subcolecciones
     if solo:
         obs = [o for o in obs if o.name == solo]
-    obs = [o for o in obs if not o.hide_render and o.type != "FONT"]      # fuera lo oculto: etiquetas y suelos de colores de trabajo
+    obs = [o for o in obs if not o.hide_render and o.type != "FONT" and o.name not in PUERTAS_OBJ]      # fuera lo oculto: etiquetas y suelos de colores de trabajo
     obs = [o for o in obs if not any(s.material and s.material.name in NO_MATERIALES for s in o.material_slots)]
     def centro_y(o):
         ps = [o.matrix_world @ __import__("mathutils").Vector(v) for v in o.bound_box]
@@ -109,6 +116,131 @@ for nombre, specs in GRUPOS.items():
                              bake_anim=False, axis_forward="-Z", axis_up="Y")
     informe.append("%s: %d objetos, %d triángulos, materiales %s" % (nombre, len(obs), n_tri, mats))
     bpy.data.objects.remove(final, do_unlink=True)
+
+# ── PUERTAS ──────────────────────────────────────────────────────────────────
+# Cada hoja es una malla con el origen en la bisagra (abajo, en el centro del grueso) y la hoja a lo largo de +X.
+# Las interiores son tres hojas tipo (1 m de ancho; 2,0 / 2,1 / 2,2 m de alto) que se repiten; las tapiadas y la
+# enjalbegada, una caja unitaria que se escala al grueso del muro; las exteriores salen del modelo (la doble, partida).
+# puertas.json: una entrada por hoja con bisagra (m, marco del hotel: X este desde el porche, Y norte desde la
+# fachada, Z desde la planta baja), yaw de Unreal, sentido de apertura (hacia la sala «b» o hacia dentro) y estado.
+import math, mathutils, bmesh
+
+def _caja(nombre, x0, x1, y0, y1, z0, z1, material):
+    me = bpy.data.meshes.new(nombre); bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co.x = x0 if v.co.x < 0 else x1; v.co.y = y0 if v.co.y < 0 else y1; v.co.z = z0 if v.co.z < 0 else z1
+    bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(nombre, me); bpy.context.scene.collection.objects.link(ob)
+    ob.data.materials.append(bpy.data.materials[material])
+    return ob
+
+def _exportar_obj(ob, nombre):
+    bpy.ops.object.select_all(action="DESELECT"); ob.select_set(True); bpy.context.view_layer.objects.active = ob
+    bpy.ops.export_scene.fbx(filepath=os.path.join(SALIDA, nombre + ".fbx"), use_selection=True, apply_unit_scale=True,
+                             apply_scale_options="FBX_SCALE_UNITS", object_types={"MESH"}, mesh_smooth_type="FACE",
+                             add_leaf_bones=False, bake_anim=False, axis_forward="-Z", axis_up="Y")
+    bpy.data.objects.remove(ob, do_unlink=True)
+
+def _yaw_y_sentido(d, n):
+    """d: dirección de la hoja desde la bisagra; n: hacia dónde abre (este, norte). → yaw de Unreal y ±1."""
+    yaw = math.degrees(math.atan2(d[0], d[1]))            # Unreal: X norte, Y este; yaw 0 = norte, 90 = este
+    r = math.radians(yaw)
+    giro = (math.cos(r), -math.sin(r))                       # (este, norte) hacia donde va la punta al subir el yaw
+    return round(yaw, 1), (1 if giro[0] * n[0] + giro[1] * n[1] > 0 else -1)
+
+def exportar_puertas():
+    import json
+    G = json.load(open(GEO_V3, encoding="utf-8"))
+    entradas = []
+    # mallas tipo
+    for h in (2.0, 2.1, 2.2):
+        _exportar_obj(_caja("SM_Puerta_hoja", 0.01, 0.99, -0.025, 0.025, 0.0, h - 0.01, "Puerta_cerrada"), "SM_Puerta_hoja_%d" % round(h * 100))
+    _exportar_obj(_caja("SM_Puerta_tapiada", 0.0, 1.0, -0.5, 0.5, 0.0, 2.1, "Clavada_tapiada"), "SM_Puerta_tapiada")
+    _exportar_obj(_caja("SM_Puerta_enjalbegada", 0.0, 1.0, -0.5, 0.5, 0.0, 2.1, "Enjalbegada"), "SM_Puerta_enjalbegada")
+
+    def a_hotel(x, y_sur, z):              # plano v3 (x este, y sur) → marco del hotel
+        return [round(x - ORIGEN[0], 3), round(30.2 - y_sur, 3), round(z, 3)]
+
+    ESTADO = {"puerta": "libre", "cerrada": "cerrada", "tapiada": "clavada", "oculta": "oculta"}
+    for nivel in ("SO", "PB", "P1"):
+        z0 = G["NIVEL"][nivel][0]
+        salas = {r[0]: r for r in G["SALAS"][nivel]}
+        for v in G["VANOS"][nivel]:
+            if v["tipo"] not in ESTADO:
+                continue
+            rect = v["hoja"] if v["tipo"] in ("puerta", "cerrada") else v["marca"]
+            b = salas.get(v["b"])
+            bx, by = ((b[2] + b[3]) / 2, (b[4] + b[5]) / 2) if b else (0, 0)
+            if v["o"] == "H":                  # hoja a lo largo de x; bisagra al oeste
+                ymid = (rect[2] + rect[3]) / 2; bis = a_hotel(rect[0], ymid, z0)
+                d = (1, 0); n = (0, -1) if by > ymid else (0, 1); grueso = rect[3] - rect[2]
+            else:                              # hoja a lo largo de y; bisagra al norte, la hoja hacia el sur
+                xmid = (rect[0] + rect[1]) / 2; bis = a_hotel(xmid, rect[2], z0)
+                d = (0, -1); n = (1, 0) if bx > xmid else (-1, 0); grueso = rect[1] - rect[0]
+            yaw, sentido = _yaw_y_sentido(d, n)
+            malla = {"puerta": "SM_Puerta_hoja_%d" % round(v["h"] * 100), "cerrada": "SM_Puerta_hoja_%d" % round(v["h"] * 100),
+                     "tapiada": "SM_Puerta_tapiada", "oculta": "SM_Puerta_enjalbegada"}[v["tipo"]]
+            entradas.append(dict(id="%s_%s_%s" % (nivel, v["a"], v["b"]), nivel=nivel, de=v["a"], a=v["b"],
+                                 sala=b[1] if b else "", tipo=v["tipo"], estado=ESTADO[v["tipo"]], nota=v["nota"], malla=malla,
+                                 bisagra=bis, yaw=yaw, sentido=sentido,
+                                 escala_y=round(grueso, 3) if v["tipo"] in ("tapiada", "oculta") else 1.0))
+    # la puerta de servicio bajo la escalera (cerrada la noche 1)
+    x1, x2, y1, y2, z1, z2 = G["HOJA_SERVICIO"]
+    yaw, sentido = _yaw_y_sentido((1, 0), (0, 1))
+    entradas.append(dict(id="PB_G10_servicio", nivel="PB", de="G10", a="", sala="bajo la escalera", tipo="cerrada", estado="cerrada",
+                         nota="la puerta de servicio (cerrada la noche 1)", malla="SM_Puerta_hoja_200",
+                         bisagra=a_hotel(x1, (y1 + y2) / 2, 0.0), yaw=yaw, sentido=sentido, escala_y=1.0))
+
+    # exteriores: del modelo de Blender; las dobles se parten por la mitad
+    dg = bpy.context.evaluated_depsgraph_get()
+    def malla_mundo(nombre):
+        o = bpy.data.objects[nombre]
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+        me.transform(o.matrix_world); return me
+    def bbox(me):
+        xs = [v.co for v in me.vertices]
+        return [min(p[i] for p in xs) for i in range(3)], [max(p[i] for p in xs) for i in range(3)]
+    def mitad(me, xc, lado):          # lado −1: se queda x < xc
+        bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(xc, 0, 0),
+                               plane_no=(1, 0, 0), clear_inner=(lado > 0), clear_outer=(lado < 0))
+        out = bpy.data.meshes.new(me.name + ("_izq" if lado < 0 else "_der")); bm.to_mesh(out); bm.free()
+        for m in me.materials:
+            out.materials.append(m)
+        return out
+    EXT = [("HOT_Puerta_principal", "porton", True, "G1", "el portón · puerta doble", (0, 1)),
+           ("HOT_Puerta_G15", "carros", True, "G15", "portón de carros (carbón, leña)", (0, -1)),
+           ("HOT_Puerta_G20", "lenera", False, "G20", "no cierra bien", (0, -1)),
+           ("HOT_Puerta_G4", "proveedores", False, "G4", "puerta de proveedores", (0, -1))]
+    for obj_nombre, clave, doble, sala, nota, hacia_dentro in EXT:
+        me = malla_mundo(obj_nombre)
+        if obj_nombre == "HOT_Puerta_principal":       # los herrajes van con la hoja que les toca
+            her = malla_mundo("HOT_Puerta_principal_herrajes")
+            base = len(me.materials)
+            for f in her.polygons:
+                f.material_index += base
+            for m in her.materials:
+                me.materials.append(m)
+            bm = bmesh.new(); bm.from_mesh(me); bm.from_mesh(her); bm.to_mesh(me); bm.free()
+        (x0, y0, z0_), (x1_, y1_, z1_) = bbox(me); xc = (x0 + x1_) / 2; ymid = (y0 + y1_) / 2
+        hojas = [(-1, x0, (1, 0)), (1, x1_, (-1, 0))] if doble else [(-1, x0, (1, 0))]
+        for lado, xb, d in hojas:
+            parte = mitad(me, xc, lado) if doble else me
+            parte.transform(mathutils.Matrix.Translation((-xb, -ymid, -z0_)))
+            nombre = "SM_Puerta_%s%s" % (clave, ("_izq" if lado < 0 else "_der") if doble else "")
+            ob = bpy.data.objects.new(nombre, parte); bpy.context.scene.collection.objects.link(ob)
+            _exportar_obj(ob, nombre)
+            _, sentido = _yaw_y_sentido(d, hacia_dentro)
+            yaw = 90.0                         # la malla conserva la orientación del modelo (como el hotel)
+            entradas.append(dict(id="EXT_%s%s" % (clave, ("_izq" if lado < 0 else "_der") if doble else ""), nivel="PB", de="fuera",
+                                 a=sala, sala=sala, tipo="exterior", estado="cerrada", nota=nota, malla=nombre,
+                                 bisagra=[round(xb - ORIGEN[0], 3), round(ymid, 3), round(z0_, 3)],
+                                 yaw=yaw, sentido=sentido, escala_y=1.0))
+    json.dump(entradas, open(os.path.join(SALIDA, "puertas.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("EXPORT puertas: %d hojas" % len(entradas))
+
+exportar_puertas()
 
 # Colores de los materiales de Blender (para teñir las instancias hasta que lleguen las texturas de Fab)
 def color_material(m):

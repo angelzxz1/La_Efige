@@ -9,6 +9,7 @@ El pueblo entero colocado con piezas básicas del motor (cubos, cilindros y cono
 - **Calles en cuadrícula, la carretera y el arroyo**; la Cuesta de la Procesión sale en diagonal hacia San Cipriano.
 - **La plaza mayor (cuadrada, con jardín):** losa, anillo de 8 m, los seis adoquines en las horas pares y el roble con sus seis dedos; además, el ayuntamiento y la placita.
 - **El Grand Hotel Heinrich:** desde el 5-XII-2026 es el **modelo de Blender** (plano v3), no un blockout: lo importa y coloca `Scripts/importar_hotel.py` (etiqueta `OakhavenHotel`, carpeta Oakhaven/Hotel; este script no lo borra). Si el hotel importado no está, el script dibuja en su lugar los bloques grises con la misma planta. Va sobre una **terraza a +13,5 m** que forma parte del relieve (`plano_v2.TERRAZA`).
+- **Las puertas del hotel** van aparte de sus mallas: 45 hojas, cada una un `BP_Puerta_Hotel` con el origen en la bisagra (etiqueta `OakhavenPuertas`, carpeta Oakhaven/Hotel/Puertas). Las coloca `Scripts/puertas_hotel.py` a partir de `Fuentes_3D/Hotel/puertas.json`, que escribe `blender_exportar_hotel.py`. El Blueprint lo crea `Scripts/crear_bp_puerta.py`; su lógica (Interactuar, Abrir, Cerrar, Desbloquear) está en el propio asset.
 - **La estación**, con el andén y la marquesina.
 - **La nave Abramov y los seis invernaderos.**
 - **Las cinco Estaciones y el hueco de la sexta.**

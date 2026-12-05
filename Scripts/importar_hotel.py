@@ -6,6 +6,7 @@ Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, c
                        py ".../Scripts/importar_hotel.py" colocar    (sólo vuelve a colocar los actores)
                        py ".../Scripts/importar_hotel.py" colores    (vuelve a teñir las instancias con materiales.json)
                        py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB)
+Las puertas no van aquí: salen aparte de Blender y las coloca puertas_hotel.py (BP_Puerta_Hotel).
 
 · Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender.
 · Una instancia de M_Oakhaven_Superficie por hueco de material, en /Game/Efige/Hotel/Materiales, con el color
@@ -79,7 +80,7 @@ def tinte(nombre, color_lin):
 def importar_mallas():
     tareas = []
     for f in sorted(os.listdir(FUENTES)):
-        if not f.endswith(".fbx"):
+        if not f.endswith(".fbx") or f.startswith("SM_Puerta_"):     # las puertas las importa puertas_hotel.py
             continue
         ui = unreal.FbxImportUI()
         ui.set_editor_property("import_mesh", True)
@@ -219,7 +220,7 @@ if modo == "colores":
     unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
     raise SystemExit
 if modo == "colocar":
-    nombres = [f[:-4] for f in sorted(os.listdir(FUENTES)) if f.endswith(".fbx")]
+    nombres = [f[:-4] for f in sorted(os.listdir(FUENTES)) if f.endswith(".fbx") and not f.startswith("SM_Puerta_")]
 else:
     instancias(colores)
     texturas_fab()
