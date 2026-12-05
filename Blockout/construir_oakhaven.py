@@ -2,7 +2,7 @@
 """
 LA EFIGE · Blockout de Oakhaven para Unreal Engine 5.8
 =====================================================
-Coloca el pueblo entero en bloques a partir de la geometría del plano (geo_pueblo.py → oakhaven.json):
+Coloca el pueblo entero en bloques a partir de la geometría del plano (plano_v2.py → oakhaven.json):
 casas, calles, plaza y roble, hotel, capilla, cementerio, estación, invernaderos, Calle del Tejo,
 arroyo, rótulos y un PlayerStart en la verja del hotel. Es idempotente: al volver a ejecutarlo
 borra lo que creó antes (etiqueta «OakhavenBlockout») y lo vuelve a colocar.
@@ -25,33 +25,13 @@ RUTA_MAT = "/Game/Efige/Blockout/Materiales"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 D = json.load(open(os.path.join(AQUI, "oakhaven.json"), encoding="utf-8"))
 
-# ── RELIEVE: copia exacta de geo_pueblo.cota (el heightmap sale de la misma función) ──
-def _g(x, y, cx, cy, sx, sy):
-    a = (x - cx) / sx; b = (y - cy) / sy
-    return math.exp(-(a * a + b * b))
-
-def _segd(px, py, ax, ay, bx, by):
-    vx, vy = bx - ax, by - ay
-    t = ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)
-    t = max(0.0, min(1.0, t))
-    return math.hypot(px - (ax + t * vx), py - (ay + t * vy))
-
-def _dpoly(px, py, pts):
-    return min(_segd(px, py, *pts[i], *pts[i + 1]) for i in range(len(pts) - 1))
-
-def _cota0(x, y):
-    z = 0.024 * (y - x) * 0.5 + 0.012 * y
-    z += 15 * _g(x, y, 15, 395, 200, 115) + 44 * _g(x, y, -360, 300, 210, 150) + 11 * _g(x, y, -386, 362, 70, 48)
-    z += 14 * _g(x, y, 360, 420, 230, 160) + 10 * _g(x, y, -560, -330, 220, 170)
-    z -= 4.0 * _g(x, y, 0, 0, 85, 85)
-    da = _dpoly(x, y, D["arroyo"]) / 22.0
-    z -= 5.0 * math.exp(-da * da)
-    return z
-
-_Z0 = _cota0(0.0, 0.0)
-def cota(x, y):
-    """x = este, y = norte (metros) → cota en metros."""
-    return _cota0(x, y) - _Z0
+# ── RELIEVE: la misma función que genera el heightmap (plano_v2.py) ──
+import importlib, sys as _sys
+if AQUI not in _sys.path: _sys.path.insert(0, AQUI)
+import plano_v2
+importlib.reload(plano_v2)
+cota = plano_v2.cota          # x = este, y = norte (m) → cota en m
+L = D["lugares"]
 
 # ── CONVERSIONES ──
 def ue(x_este, y_norte, z):
@@ -107,7 +87,7 @@ CONO = _malla("/Engine/BasicShapes/Cone.Cone")
 COLORES = {  # tonos de las paletas de 04-arte, aclarados para que el blockout se lea.
     # Valores lineales: la saturación de la paleta (≤ 12 % en exteriores) se mide en sRGB, como los hex.
     # Plenos sólo hotel (ladrillo del Grand Hotel Heinrich), vidrio y verde (invernaderos y huerto de Margaretha).
-    "casa": (0.36, 0.40, 0.43), "casa_res": (0.43, 0.46, 0.48), "tejado": (0.16, 0.19, 0.22), "cobertizo": (0.30, 0.31, 0.32),
+    "casa": (0.52, 0.52, 0.50), "casa_res": (0.46, 0.46, 0.45), "tejado": (0.15, 0.138, 0.134), "cobertizo": (0.30, 0.31, 0.32),
     "calle": (0.20, 0.23, 0.26), "carretera": (0.26, 0.28, 0.30), "senda": (0.33, 0.31, 0.27), "plaza": (0.30, 0.33, 0.35),
     "anillo": (0.02, 0.02, 0.03), "roble": (0.01, 0.01, 0.01), "hotel": (0.42, 0.17, 0.13), "hotel_tejado": (0.10, 0.09, 0.10),
     "piedra": (0.45, 0.46, 0.44), "piedra_osc": (0.22, 0.23, 0.22), "civico": (0.48, 0.48, 0.47), "ladrillo": (0.27, 0.27, 0.26),
@@ -189,6 +169,25 @@ def bloque(cx, cy, w, d, ang, h, tejado, m_muro, m_tejado, carpeta, nombre, hund
             s = d / math.sqrt(2); pieza(CUBO, (cx, cy, techo), (w, s, s), rot(y_, roll=45), m_tejado, carpeta, nombre + "_tejado", etiquetas)
         else:
             s = w / math.sqrt(2); pieza(CUBO, (cx, cy, techo), (s, d, s), rot(y_, pitch=45), m_tejado, carpeta, nombre + "_tejado", etiquetas)
+    elif tejado == "alero":
+        # Tejado de teja a dos aguas (25°), con la cumbrera paralela a la calle (lado w) y alero de 0,8 m
+        # que vuela sobre la acera, como en los pueblos boyacenses. Dos faldones y un relleno bajo la cumbrera.
+        pend, alero, grueso = math.radians(25), 0.8, 0.25
+        sube = d / 2 * math.tan(pend)
+        largo = (d / 2 + alero) / math.cos(pend)
+        a = math.radians(ang); nx, ny = -math.sin(a), math.cos(a)        # normal al lado w, en el plano
+        for lado in (1, -1):
+            dist = (d / 2 + alero) / 2
+            cx_, cy_ = cx + nx * lado * dist, cy + ny * lado * dist
+            cz = techo + sube - math.tan(pend) * dist + grueso / 2
+            fuera = unreal.Vector(ny * lado, nx * lado, 0)               # hacia fuera, en ejes de Unreal
+            for r_ in (25.0, -25.0):
+                ro = rot(y_, roll=r_)
+                v = girar(ro, unreal.Vector(0, 1, 0))
+                if v.z * (v.x * fuera.x + v.y * fuera.y) < 0: break     # el faldón baja hacia fuera
+            pieza(CUBO, (cx_, cy_, cz), (w + 0.4, largo, grueso), ro, m_tejado, carpeta, nombre + "_faldon%+d" % lado, etiquetas)
+        s = sube * math.sqrt(2)
+        pieza(CUBO, (cx, cy, techo), (w, s, s), rot(y_, roll=45), m_muro, carpeta, nombre + "_hastial", etiquetas)
     elif tejado == "cono":
         lado = max(w, d) * 1.15
         pieza(CONO, (cx, cy, techo + max(w, d) * 0.5), (lado, lado, max(w, d)), rot(y_), m_tejado, carpeta, nombre + "_tejado", etiquetas)
@@ -236,8 +235,6 @@ def rotacion_para_eje(dx, dy, dz):
     return mejor
 
 # ── DETALLE URBANO: aceras, callejones, farolas, árboles… como instancias (un actor por tipo) ──
-import importlib, sys as _sys
-if AQUI not in _sys.path: _sys.path.insert(0, AQUI)
 import detalle_oakhaven
 importlib.reload(detalle_oakhaven)
 RUTA_BP_INST = "/Game/Efige/Blockout/BP_Instancias"
@@ -305,7 +302,7 @@ def colocar_casas(info_det):
         if k == 2:
             bloque(cx, cy, w, d, math.degrees(ang), h, "plano", "cobertizo", "cobertizo", carpeta, "Cobertizo_%04d%s" % (n, suf))
         else:
-            bloque(cx, cy, w, d, math.degrees(ang), h, "dos", "casa_res" if k == 1 else "casa", "tejado", carpeta, "Casa_%04d%s" % (n, suf))
+            bloque(cx, cy, w, d, math.degrees(ang), h, "alero", "casa_res" if k == 1 else "casa", "tejado", carpeta, "Casa_%04d%s" % (n, suf))
     unreal.log("Oakhaven · casas: %d colocadas (%d partidas por callejones)." % (len(lista), len(quitadas)))
     return len(lista)
 
@@ -418,7 +415,8 @@ def construir():
 
         tarea.enter_progress_frame(1, "Plaza y roble")
         z_plaza = max(cota(x, y) for x, y in D["plaza"]) + 0.35
-        pieza(CILINDRO, (0, 0, z_plaza - 1.5), (72, 72, 3.0), rot(), "plaza", "Plaza", "Plaza_del_Roble")
+        xs = [p[0] for p in D["plaza"]]; ys = [p[1] for p in D["plaza"]]
+        pieza(CUBO, (0, 0, z_plaza - 1.5), (max(xs) - min(xs), max(ys) - min(ys), 3.0), rot(), "plaza", "Plaza", "Plaza_Mayor")
         pieza(CILINDRO, (0, 0, z_plaza + 0.05), (2 * D["k"]["anillo"], 2 * D["k"]["anillo"], 0.1), rot(), "anillo", "Plaza", "Anillo_8m")
         for hora, rb, casa, ofr in D["casasAnillo"]:
             x, y = 6.8 * math.sin(math.radians(rb)), 6.8 * math.cos(math.radians(rb))
@@ -427,100 +425,111 @@ def construir():
         for i in range(6):
             rb = i * 60 + 17; t = 30 + (i % 2) * 9
             dx = math.sin(math.radians(t)) * math.sin(math.radians(rb)); dy = math.sin(math.radians(t)) * math.cos(math.radians(rb)); dz = math.cos(math.radians(t))
-            L = 9.0 if i not in (0, 5) else 7.0
-            c = (dx * L / 2, dy * L / 2, z_plaza + 6.5 + dz * L / 2)
-            pieza(CILINDRO, c, (0.9, 0.9, L), rotacion_para_eje(dx, dy, dz), "roble", "Plaza", "Roble_dedo_%d" % (i + 1))
-        bloque(25, 43, 20, 13, -30, 11, "dos", "civico", "piedra_osc", "Plaza", "Ayuntamiento")
-        cx, cy, w, d, a = rect_de_poligono([(100, -2), (134, -2), (134, 26), (100, 26)])
-        pieza(CUBO, (117, 12, cota(117, 12) + 0.1), (34, 28, 0.5), rot(), "plaza", "Plaza", "Placita")
+            largo = 9.0 if i not in (0, 5) else 7.0
+            c = (dx * largo / 2, dy * largo / 2, z_plaza + 6.5 + dz * largo / 2)
+            pieza(CILINDRO, c, (0.9, 0.9, largo), rotacion_para_eje(dx, dy, dz), "roble", "Plaza", "Roble_dedo_%d" % (i + 1))
+        ax_, ay_, aw, ad, aa = L["ayuntamiento"]
+        bloque(ax_, ay_, aw, ad, aa, 11, "alero", "civico", "piedra_osc", "Plaza", "Ayuntamiento")
+        px_, py_ = L["piedra_fundacional"]
+        pieza(CUBO, (px_ + 0.4, py_ + 0.4, cota(px_, py_) + 0.6), (0.9, 0.9, 1.2), rot(45), "piedra_osc", "Plaza", "Piedra_fundacional")
+        cx, cy, w, d, a = rect_de_poligono(D["placita"])
+        pieza(CUBO, (cx, cy, cota(cx, cy) + 0.1), (w, d, 0.5), rot(yaw_de(a)), "plaza", "Plaza", "Placita")
 
         tarea.enter_progress_frame(4, "Casas (%d)" % len(casas))
         colocar_casas(info_det)
 
         tarea.enter_progress_frame(1, "Grand Hotel Heinrich")
-        H = D["hotel"]
+        H = D["hotel"]; LH = L["hotel"]
         for parte, h, tej in (("cuerpo", 14, "dos"), ("ala_o", 11.5, "dos"), ("ala_e", 11.5, "dos"), ("servicio", 8, "dos")):
             cx, cy, w, d, a = rect_de_poligono(H[parte])
             bloque(cx, cy, w, d, a, h, tej, "hotel", "hotel_tejado", "Hotel", "Hotel_" + parte)
         cx, cy, w, d, a = rect_de_poligono(H["torre"]); bloque(cx, cy, w, d, a, 27, "cono", "hotel", "hotel_tejado", "Hotel", "Hotel_torre_5_54")
         cx, cy, w, d, a = rect_de_poligono(H["porche"]); bloque(cx, cy, w, d, a, 4.5, "plano", "piedra", "piedra", "Hotel", "Hotel_porche")
-        tira([(10, 318), (10, 358)], 2.6, "senda", "Hotel", "Grava_40m", paso=5)
-        pieza(CILINDRO, (10, 338, cota(10, 338) + 0.15), (20, 20, 0.6), rot(), "senda", "Hotel", "Glorieta")
-        pieza(CILINDRO, (10, 338, cota(10, 338) + 0.7), (3.2, 3.2, 1.2), rot(), "piedra", "Hotel", "Fuente_seca")
-        pieza(CUBO, (-1, 356, cota(-1, 356) + 0.2), (70, 16, 0.6), rot(), "senda", "Hotel", "Explanada_carruajes")
-        for a_, b_ in ((-40, 6), (14, 62)):
-            bloque((a_ + b_) / 2, 318, b_ - a_, 0.5, 0, 2.2, "plano", "hotel_tejado", "hotel_tejado", "Hotel", "Verja_%d" % a_, hundir=0.5)
+        tira([LH["verja"], LH["porton"]], 2.6, "senda", "Hotel", "Grava_40m", paso=5)
+        gx, gy = LH["glorieta"]
+        pieza(CILINDRO, (gx, gy, cota(gx, gy) + 0.15), (20, 20, 0.6), rot(), "senda", "Hotel", "Glorieta")
+        pieza(CILINDRO, (gx, gy, cota(gx, gy) + 0.7), (3.2, 3.2, 1.2), rot(), "piedra", "Hotel", "Fuente_seca")
+        ex_, ey_ = LH["explanada"]
+        pieza(CUBO, (ex_, ey_, cota(ex_, ey_) + 0.2), (70, 16, 0.6), rot(), "senda", "Hotel", "Explanada_carruajes")
+        for a_, b_ in LH["verjas"]:
+            bloque((a_ + b_) / 2, LH["verja"][1], b_ - a_, 0.5, 0, 2.2, "plano", "hotel_tejado", "hotel_tejado", "Hotel", "Verja_%d" % a_, hundir=0.5)
 
         tarea.enter_progress_frame(1, "Estación")
-        ex, ey = 382.0, -212.0
-        angE = math.degrees(math.atan2(-210 + 275, 382 - 430)) + 180
-        cx, cy, w, d, a = rect_de_poligono(rect_rot(ex + 18, ey + 6, 34, 12, angE)); bloque(cx, cy, w, d, a, 5, "dos", "civico", "piedra_osc", "Estacion", "Estacion_edificio")
-        marq = rect_rot(ex + 6, ey - 8, 40, 7, angE); zm = max(cota(x, y) for x, y in marq) + 4.2
+        E = L["estacion"]; angE = E["ang"]
+        cx, cy = E["edificio"]; bloque(cx, cy, 34, 12, angE, 5, "alero", "civico", "piedra_osc", "Estacion", "Estacion_edificio")
+        marq = rect_rot(E["anden"][0], E["anden"][1], 40, 7, angE); zm = max(cota(x, y) for x, y in marq) + 4.2
         cx, cy, w, d, a = rect_de_poligono(marq)
         pieza(CUBO, (cx, cy, zm), (w, d, 0.4), rot(yaw_de(a)), "piedra_osc", "Estacion", "Marquesina")
         for i, (x, y) in enumerate(marq):
             pieza(CUBO, (x, y, (cota(x, y) + zm) / 2), (0.4, 0.4, zm - cota(x, y)), rot(), "piedra_osc", "Estacion", "Poste_%d" % i)
-        pieza(CUBO, (ex + 6, ey - 8, cota(ex + 6, ey - 8) + 0.3), (40, 7, 0.6), rot(yaw_de(angE)), "plaza", "Estacion", "Anden")
+        pieza(CUBO, (cx, cy, cota(cx, cy) + 0.3), (40, 7, 0.6), rot(yaw_de(angE)), "plaza", "Estacion", "Anden")
 
         tarea.enter_progress_frame(1, "Invernaderos Abramov")
-        bloque(45, -159, 58, 22, 0, 7.5, "plano", "ladrillo", "piedra_osc", "Invernaderos", "Nave_mercado_botica")
-        for n in range(6, 0, -1):
-            y = -60 - (6 - n) * 14.5
-            bloque(44, y - 4.75, 56, 9.5, 0, 3.2, "dos", "vidrio", "vidrio", "Invernaderos", "Invernadero_%d" % n, etiquetas=("invernadero",))
+        nx_, ny_, nw, nd, na = L["nave"]
+        bloque(nx_, ny_, nw, nd, na, 7.5, "plano", "ladrillo", "piedra_osc", "Invernaderos", "Nave_mercado_botica")
+        for n, x, y, w, d in L["invernaderos"]:
+            bloque(x, y, w, d, 0, 3.2, "dos", "vidrio", "vidrio", "Invernaderos", "Invernadero_%d" % n, etiquetas=("invernadero",))
 
         tarea.enter_progress_frame(1, "Procesión y San Cipriano")
+        angP = D["angProcesion"] - 180.0          # las piezas de la capilla y las estaciones, alineadas con la cuesta
         for num, (x, y), lab, nota in D["estaciones"]:
             nombre = "Estacion_procesion_" + ("hueco_6" if num == "—" else num)
-            bloque(x, y, 1.4, 0.6, -30, 2.6 if num != "—" else 2.2, "plano", "piedra", "piedra", "Procesion", nombre, hundir=0.3)
-        bloque(-322, 184, 26, 11, -30, 9, "dos", "piedra", "piedra_osc", "San Cipriano", "Capilla_nave")
-        bloque(-324, 183, 6, 17, -30, 8, "dos", "piedra", "piedra_osc", "San Cipriano", "Capilla_crucero")
-        bloque(-310.7, 177.5, 1.2, 5, -30, 17, "plano", "piedra", "piedra", "San Cipriano", "Espadana")
-        bloque(-306.5, 175.3, 4.5, 5, -30, 1.1, "plano", "piedra", "piedra", "San Cipriano", "Seis_escalones", hundir=0.5)
-        bloque(-298, 213, 15, 10, 30, 7, "dos", "casa", "tejado", "San Cipriano", "Casa_parroquial")
-        pieza(CUBO, (-300, 172, cota(-300, 172) + 0.15), (22, 16, 0.6), rot(yaw_de(-30)), "plaza", "San Cipriano", "Atrio")
-        for i, (x, y) in enumerate([(-292, 222), (-284, 210), (-306, 232), (-282, 196), (-318, 238), (-296, 236), (-276, 226), (-140, 70), (-130, 84), (-146, 92), (-458, 120)]):
+            bloque(x, y, 1.4, 0.6, angP, 2.6 if num != "—" else 2.2, "plano", "piedra", "piedra", "Procesion", nombre, hundir=0.3)
+        CX, CY = L["capilla"]
+        def cap(dx, dy): return CX + dx, CY + dy     # desplazamientos de v1 respecto al ancla de la capilla
+        bloque(*cap(-4, 2), 26, 11, angP, 9, "dos", "piedra", "piedra_osc", "San Cipriano", "Capilla_nave")
+        bloque(*cap(-6, 1), 6, 17, angP, 8, "dos", "piedra", "piedra_osc", "San Cipriano", "Capilla_crucero")
+        bloque(*cap(7.3, -4.5), 1.2, 5, angP, 17, "plano", "piedra", "piedra", "San Cipriano", "Espadana")
+        bloque(*cap(11.5, -6.7), 4.5, 5, angP, 1.1, "plano", "piedra", "piedra", "San Cipriano", "Seis_escalones", hundir=0.5)
+        px_, py_ = L["casa_parroquial"]
+        bloque(px_, py_, 15, 10, angP + 60, 7, "alero", "casa", "tejado", "San Cipriano", "Casa_parroquial")
+        x, y = cap(18, -10)
+        pieza(CUBO, (x, y, cota(x, y) + 0.15), (22, 16, 0.6), rot(yaw_de(angP)), "plaza", "San Cipriano", "Atrio")
+        for i, (x, y) in enumerate(L["tejos"]):
             pieza(CONO, (x, y, cota(x, y) + 4.3), (5.2, 5.2, 9.0), rot(), "tejo", "Tejos", "Tejo_%02d" % i)
 
         tarea.enter_progress_frame(1, "Cementerio")
         C = D["cementerio"]
+        arco, portillo = L["arco"], L["portillo"]
         for i in range(len(C)):
             seg = densa([C[i], C[(i + 1) % len(C)]], 4.0)
             for k, ((ax, ay), (bx, by)) in enumerate(zip(seg[:-1], seg[1:])):
                 mx_, my_ = (ax + bx) / 2, (ay + by) / 2
-                if math.hypot(mx_ + 338, my_ - 238) < 3 or math.hypot(mx_ + 410, my_ - 262) < 2.5: continue
+                if math.hypot(mx_ - arco[0], my_ - arco[1]) < 3 or math.hypot(mx_ - portillo[0], my_ - portillo[1]) < 2.5: continue
                 ang = math.degrees(math.atan2(by - ay, bx - ax))
                 bloque(mx_, my_, math.hypot(bx - ax, by - ay) + 0.3, 0.6, ang, 2.4, "plano", "piedra", "piedra", "Cementerio/Muro", "Muro_%d_%02d" % (i, k), hundir=0.6)
-        za = cota(-338, 238)
+        ang_arco = math.degrees(math.atan2(C[1][1] - C[0][1], C[1][0] - C[0][0]))      # el lado del muro donde está el arco
+        ca, sa = math.cos(math.radians(ang_arco)), math.sin(math.radians(ang_arco))
+        za = cota(*arco)
         for dx in (-2.6, 2.6):
-            pieza(CUBO, (-338 + dx * 0.82, 238 + dx * 0.57, za + 1.8), (0.7, 0.7, 5.6), rot(yaw_de(35)), "hotel_tejado", "Cementerio", "Arco_DESCANSO_pilar")
-        pieza(CUBO, (-338, 238, za + 4.55), (6.2, 0.5, 0.7), rot(yaw_de(35)), "hotel_tejado", "Cementerio", "Arco_DESCANSO")
-        bloque(-352, 254, 8, 5, 30, 3, "dos", "cobertizo", "tejado", "Cementerio", "Cobertizo_sepulturero")
-        bloque(-322, 246, 4, 4, 30, 2.6, "dos", "piedra", "piedra_osc", "Cementerio", "Caseta_esclusa")
-        pieza(CUBO, (-362, 264, cota(-362, 264) - 0.9), (1.6, 2.4, 2.0), rot(yaw_de(30)), "fosa", "Cementerio", "La_fosa_siempre_abierta")
-        pieza(CUBO, (-384, 344, cota(-384, 344) + 0.15), (2.4, 4.0, 0.5), rot(yaw_de(18)), "verde", "Cementerio", "Tumba_de_Margaretha")
-        rl = random.Random(1234); Cin = [(a * 0.96 - 364 * 0.04, b * 0.96 + 300 * 0.04) for a, b in C]; n = 0
-        for gx in range(-440, -300, 5):
-            for gy in range(240, 366, 6):
+            pieza(CUBO, (arco[0] + dx * ca, arco[1] + dx * sa, za + 1.8), (0.7, 0.7, 5.6), rot(yaw_de(ang_arco)), "hotel_tejado", "Cementerio", "Arco_DESCANSO_pilar")
+        pieza(CUBO, (arco[0], arco[1], za + 4.55), (6.2, 0.5, 0.7), rot(yaw_de(ang_arco)), "hotel_tejado", "Cementerio", "Arco_DESCANSO")
+        sx_, sy_ = L["sepulturero"]; bloque(sx_, sy_, 8, 5, 30, 3, "dos", "cobertizo", "tejado", "Cementerio", "Cobertizo_sepulturero")
+        ex_, ey_ = L["esclusa"]; bloque(ex_, ey_, 4, 4, 30, 2.6, "dos", "piedra", "piedra_osc", "Cementerio", "Caseta_esclusa")
+        fx_, fy_ = L["fosa"]; pieza(CUBO, (fx_, fy_, cota(fx_, fy_) - 0.9), (1.6, 2.4, 2.0), rot(yaw_de(30)), "fosa", "Cementerio", "La_fosa_siempre_abierta")
+        tx_, ty_ = L["tumba"]; pieza(CUBO, (tx_, ty_, cota(tx_, ty_) + 0.15), (2.4, 4.0, 0.5), rot(yaw_de(18)), "verde", "Cementerio", "Tumba_de_Margaretha")
+        ccx = sum(p[0] for p in C) / len(C); ccy = sum(p[1] for p in C) / len(C)
+        rl = random.Random(1234); Cin = [(a * 0.96 + ccx * 0.04, b * 0.96 + ccy * 0.04) for a, b in C]; n = 0
+        for gx in range(int(min(p[0] for p in C)), int(max(p[0] for p in C)), 5):
+            for gy in range(int(min(p[1] for p in C)), int(max(p[1] for p in C)), 6):
                 x = gx + (rl.random() - 0.5) * 1.5
-                if dentro(x, gy, Cin) and rl.random() < 0.65 and math.hypot(x + 384, gy - 344) > 10 and math.hypot(x + 352, gy - 254) > 8:
+                if dentro(x, gy, Cin) and rl.random() < 0.65 and math.hypot(x - tx_, gy - ty_) > 10 and math.hypot(x - sx_, gy - sy_) > 8:
                     pieza(CUBO, (x, gy, cota(x, gy) + 0.5), (0.8, 0.25, 1.2), rot(yaw_de(30 + (rl.random() - 0.5) * 16)), "lapida", "Cementerio/Lapidas", "Lapida_%03d" % n); n += 1
 
         tarea.enter_progress_frame(1, "Casas con nombre")
-        bloque(262, 162, 11, 8, 45, 6, "dos", "andrew", "tejado", "Casas con nombre", "Casa_de_Andrew")
-        bloque(-478, 66, 13, 8, 10, 3.4, "dos", "casa", "tejado", "Casas con nombre", "Casa_vieja_Calle_del_Tejo")
-        pieza(CUBO, (-479.5, 46.5, cota(-479.5, 46.5) + 0.2), (24, 30, 0.6), rot(yaw_de(8)), "verde", "Casas con nombre", "Huerto_de_Margaretha")
+        bloque(*L["casa_andrew"], 6, "alero", "andrew", "tejado", "Casas con nombre", "Casa_de_Andrew")
+        bloque(*L["casa_tejo"], 3.4, "dos", "casa", "tejado", "Casas con nombre", "Casa_vieja_Calle_del_Tejo")
+        hx_, hy_, hw, hd, ha = L["huerto"]
+        pieza(CUBO, (hx_, hy_, cota(hx_, hy_) + 0.2), (hw, hd, 0.6), rot(yaw_de(ha)), "verde", "Casas con nombre", "Huerto_de_Margaretha")
 
         tarea.enter_progress_frame(1, "Rótulos, luz y PlayerStart")
-        for x, y, t, alto in [(0, 0, "PLAZA DEL ROBLE", 22), (25, 43, "Ayuntamiento", 20), (12, 375, "GRAND HOTEL HEINRICH", 45),
-                              (382, -212, "Estación", 16), (44, -95, "Invernaderos Abramov", 14), (45, -159, "Mercado · botica", 16),
-                              (-322, 184, "San Cipriano", 26), (-298, 213, "Casa parroquial", 16), (-372, 300, "CEMENTERIO", 14),
-                              (-384, 344, "Margaretha", 6), (-478, 66, "La casa vieja · Calle del Tejo", 12), (262, 162, "Casa de Andrew", 12),
-                              (118, 10, "La placita", 8), (-150, 86, "Cuesta de la Procesión", 12), (-352, 254, "Sepulturero", 8)]:
+        for x, y, t, alto in L["rotulos"]:
             rotulo(x, y, t, alto, 900 if t.isupper() else 600)
         montar_luz()
         tarea.enter_progress_frame(1, "Detalle urbano")
         colocar_detalle(detalle)
-        ps = EAS.spawn_actor_from_class(unreal.PlayerStart, ue(10, 312, cota(10, 312) + 1.2), rot(0))
+        psx, psy = LH["player_start"]
+        ps = EAS.spawn_actor_from_class(unreal.PlayerStart, ue(psx, psy, cota(psx, psy) + 1.2), rot(0))
         ps.set_actor_label("PlayerStart_verja_del_hotel"); ps.set_folder_path(RAIZ); ps.set_editor_property("tags", [unreal.Name(ETIQUETA)])
 
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
@@ -532,8 +541,7 @@ def comprobar_terreno():
         mundo = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     except Exception:
         mundo = unreal.EditorLevelLibrary.get_editor_world()
-    puntos = [("roble", 0, 0), ("portón del hotel", 10, 358), ("San Cipriano", -318, 182), ("tumba de Margaretha", -384, 344),
-              ("estación", 382, -212), ("casa vieja", -480, 52), ("arroyo", -515, 60), ("monte NE", 300, 400)]
+    puntos = [tuple(p) for p in L["comprobar"]]
     canal = getattr(unreal.TraceTypeQuery, "ECC_VISIBILITY", None) or unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
     ignorar = [a for a in EAS.get_all_level_actors() if unreal.Name(ETIQUETA) in list(a.tags)]  # el rayo atraviesa el blockout
     errores = []      # diferencia de cota en los puntos que sí tocan el Landscape

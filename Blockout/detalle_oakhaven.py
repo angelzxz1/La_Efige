@@ -14,11 +14,14 @@ Se puede probar fuera del editor:  python detalle_oakhaven.py   (imprime el recu
 """
 import math, random
 
-R_CASCO = 200.0           # casco viejo: lo que queda a menos de 200 m del roble (igual que la carpeta de casas)
-CALLES_ENTERAS = ("cuesta_hotel", "calle_mercado", "procesion")   # La Cuesta, el bulevar y la Cuesta de la Procesión, enteras
+R_CASCO = 200.0           # casco viejo: la cuadrícula (ver en_casco) o lo que queda a menos de 200 m del roble
+CALLES_ENTERAS = ("cuesta_hotel", "calle_mercado", "procesion", "carretera")   # se detallan enteras dentro del valle
 BULEVAR = "calle_mercado"
-ACERA = 1.6               # ancho de acera normal (m)
-ACERA_BULEVAR = 3.2       # en el bulevar cabe la fila de árboles
+ACERA = 1.2               # ancho de acera por defecto (m); cada calle trae el suyo en oakhaven.json («acera»)
+
+def en_casco(x, y):
+    """La cuadrícula del plano v2 (x −190…205, y −190…118) o el entorno de la plaza."""
+    return (-190 <= x <= 205 and -190 <= y <= 118) or math.hypot(x, y) < R_CASCO
 BORDILLO = 0.17           # altura del bordillo sobre la calzada
 SOBRE_CALZADA = 0.45      # la calzada del blockout queda 0,45 m sobre la cota (ver tira())
 
@@ -30,8 +33,13 @@ class Geo:
         self.casas = [c for c in D["casas"]]
         self.quitadas = set()     # casas de relleno que se quitan para abrir callejones
         # edificios con nombre (no son relleno: no se quitan ni se pisan). (cx, cy, w, d, ángulo en grados)
-        self.obstaculos = [(45, -159, 58, 22, 0), (44, -101, 56, 84, 0), (25, 43, 20, 13, -30),
-                           (262, 162, 11, 8, 45), (-322, 184, 26, 11, -30), (-298, 213, 15, 10, 30)]
+        L = D["lugares"]
+        inv = L["invernaderos"]
+        ys = [y for _, _, y, _, _ in inv]
+        self.obstaculos = [tuple(L["nave"]), tuple(L["ayuntamiento"]), tuple(L["casa_andrew"]),
+                           (inv[0][1], (max(ys) + min(ys)) / 2, inv[0][3], max(ys) - min(ys) + inv[0][4], 0),
+                           (L["capilla"][0] - 4, L["capilla"][1] + 2, 26, 11, D["angProcesion"] - 180),
+                           (L["casa_parroquial"][0], L["casa_parroquial"][1], 15, 10, D["angProcesion"] - 120)]
         self.partes = []          # trozos de casa que quedan a los lados de cada callejón
         self.indexar()
 
@@ -68,8 +76,10 @@ class Geo:
         return None
 
     def en_plaza(self, x, y, extra=0.0):
-        if math.hypot(x, y) < 36.0 + extra or _dentro(x, y, self.D["plaza"]): return True
-        return _dentro(x, y, self.D["placita"]) or (100 - extra <= x <= 134 + extra and -2 - extra <= y <= 26 + extra)
+        for pol in (self.D["plaza"], self.D["placita"]):
+            xs = [p[0] for p in pol]; ys = [p[1] for p in pol]
+            if min(xs) - extra <= x <= max(xs) + extra and min(ys) - extra <= y <= max(ys) + extra: return True
+        return False
 
 
 def _segd(px, py, ax, ay, bx, by):
@@ -142,7 +152,7 @@ def trazar_callejones(G, separacion=35.0, ancho=2.6, pasante_max=60, ciego=22, p
             L = math.hypot(bx - ax, by - ay)
             if L < 0.05: continue
             mx, my = (ax + bx) / 2, (ay + by) / 2
-            if math.hypot(mx, my) > R_CASCO - 15: continue
+            if not en_casco(mx, my): continue
             ux, uy = (bx - ax) / L, (by - ay) / L
             for lado in (1, -1):
                 nx, ny = -uy * lado, ux * lado
@@ -173,7 +183,7 @@ def trazar_callejones(G, separacion=35.0, ancho=2.6, pasante_max=60, ciego=22, p
         if any(_cruzan((x0, y0, x1, y1), o[:4]) for o in elegidos): continue
         if casas & G.quitadas: continue
         if con_patio:
-            if ciegos >= 18: continue
+            if ciegos >= 10: continue      # en la cuadrícula, los sin salida son zaguanes hacia el patio
             ciegos += 1
         elegidos.append((x0, y0, x1, y1, con_patio)); G.quitadas |= casas
         for i in sorted(casas):
@@ -204,13 +214,14 @@ def generar(D, cota, semilla=1226):
         P.append((tipo, "CILINDRO", mat, c, t, ("eje",) + eje if eje else ("yaw", 0.0, 0.0, 0.0)))
 
     def en_ambito(nombre, x, y):
-        return nombre in CALLES_ENTERAS or math.hypot(x, y) < R_CASCO
+        return (nombre in CALLES_ENTERAS and math.hypot(x, y) < 330) or en_casco(x, y)
 
     # ── 1 · ACERAS, BORDILLOS, PRETILES Y MUROS DE CONTENCIÓN ──
     aceras = []   # (x, y, nx, ny, z_acera, calle, ang) por tramo: sirven para farolas y árboles
     for nombre, c in G.calles.items():
         if c["tipo"] not in ("pri", "sec", "carretera"): continue
-        w = c["w"]; ac = ACERA_BULEVAR if nombre == BULEVAR else ACERA
+        w = c["w"]; ac = c.get("acera", ACERA)
+        if ac <= 0: continue
         d = _densa(c["pts"], 3.0)
         s_calle = 0.0
         for (ax, ay), (bx, by) in zip(d[:-1], d[1:]):
@@ -281,7 +292,7 @@ def generar(D, cota, semilla=1226):
         if G.calles[calle]["tipo"] != "pri": continue
         if s < proxima.setdefault((calle, lado), 6.0 if lado == 1 else 19.0): continue
         proxima[(calle, lado)] = s + 26.0
-        ac = ACERA_BULEVAR if calle == BULEVAR else ACERA
+        ac = G.calles[calle].get("acera", ACERA)
         fx, fy = px + nx * (ac / 2 - 0.35), py + ny * (ac / 2 - 0.35)
         caja("Farolas", "hierro", (fx, fy, z + 2.1), (0.16, 0.16, 4.2), ang)
         bx_, by_ = fx - nx * 0.45, fy - ny * 0.45
@@ -295,9 +306,10 @@ def generar(D, cota, semilla=1226):
         L = math.hypot(bx - ax, by - ay); n = int(L / 2.6)
         for k in range(1, n):
             x, y = ax + (bx - ax) * k / n, ay + (by - ay) * k / n
-            x, y = x * 1.03, y * 1.03
-            if G.en_calzada(x, y, 0.8): continue
-            cil("Guardacantones", "piedra", (x, y, cota(x, y) + 0.45 + 0.4), (0.32, 0.32, 0.8))
+            x, y = x * 0.985, y * 0.985                      # en el borde de la plaza, por dentro: la calle la rodea
+            if min(abs(x), abs(y)) < 2.6: continue             # se deja libre la entrada de los caminos
+            zpl = max(cota(a, b) for a, b in pl) + 0.35
+            cil("Guardacantones", "piedra", (x, y, zpl + 0.4), (0.32, 0.32, 0.8))
 
     # ── 4 · CALLEJONES (trazados al principio de generar(); escalonados si la pendiente pasa del 8 %) ──
     for a, b, e, f, con_patio in trazados:
@@ -342,7 +354,7 @@ def generar(D, cota, semilla=1226):
     # ── 5 · ACCESOS: puerta con escalones y contraventanas oscuras en la fachada que da a la calle ──
     vias = [(c["pts"], c["w"]) for c in G.calles.values()] + [([(a, b), (e, f)], 2.4) for _, _, a, b, e, f in callejones]
     for i, (cx, cy, w, d, a, h, k) in enumerate(G.casas):
-        if k == 2 or math.hypot(cx, cy) >= R_CASCO or i in G.quitadas: continue
+        if k == 2 or i in G.quitadas: continue
         c, s = math.cos(a), math.sin(a)
         # cada lado: (normal hacia fuera, dirección del lado, largo del lado, fondo)
         lados = []
@@ -375,6 +387,13 @@ def generar(D, cota, semilla=1226):
                 if zp < 3 and abs(off - desp) < 1.6: continue        # no tapar la puerta
                 vx, vy = mx + tx * off + nx * 0.04, my + ty * off + ny * 0.04
                 caja("Contraventanas", "puerta", (vx, vy, z_umbral + zp + 0.1), (0.9, 0.08, 1.3), ang_l)
+                # balcón de madera en la planta alta (casas de dos plantas, como en los pueblos boyacenses)
+                if zp > 3 and rnd.random() < 0.35:
+                    zb_ = z_umbral + zp - 0.75
+                    bx_, by_ = mx + tx * off + nx * 0.5, my + ty * off + ny * 0.5
+                    caja("Balcones", "puerta", (bx_, by_, zb_), (1.9, 0.95, 0.12), ang_l)
+                    caja("Balcones", "puerta", (bx_ + nx * 0.43, by_ + ny * 0.43, zb_ + 0.95), (1.9, 0.06, 0.08), ang_l)
+                    caja("Balcones", "puerta", (bx_ + nx * 0.43, by_ + ny * 0.43, zb_ + 0.5), (1.9, 0.03, 0.85), ang_l)
 
     # ── 6 · ÁRBOLES MUERTOS: bulevar de la Calle del Mercado + sueltos en patios y baldíos del casco ──
     def arbol(x, y, z, alto=None):
@@ -395,6 +414,45 @@ def generar(D, cota, semilla=1226):
         caja("Alcorques", "piedra_osc", (x, y, z), (1.3, 1.3, 0.1))
 
     arboles = []
+
+    # ── 6a · LA PLAZA MAYOR CON SU JARDÍN (como la de Nobsa): paseo alrededor, cuatro caminos que llegan hasta
+    # el anillo y se paran — nadie lo cruza —, parterres de tierra oscura con árboles muertos y bancos mirando
+    # hacia el roble. Nada vivo: el único verde del invierno es el de Margaretha y los invernaderos.
+    pl = D["plaza"]
+    hx = max(abs(p[0]) for p in pl); hy = max(abs(p[1]) for p in pl)
+    zp = max(cota(x, y) for x, y in pl) + 0.35            # la losa de la plaza (construir_oakhaven.py)
+    R_ANILLO = D["k"]["anillo"]
+    paseo, camino = 4.0, 3.0
+    for sx in (1, -1):              # parterres en «L» en cada cuadrante, dejando libre el entorno del anillo
+        for sy in (1, -1):
+            for (x0, x1, y0, y1) in ((R_ANILLO + 4, hx - paseo, camino / 2 + 0.5, hy - paseo),
+                                     (camino / 2 + 0.5, R_ANILLO + 4, R_ANILLO + 4, hy - paseo)):
+                cx_, cy_ = sx * (x0 + x1) / 2, sy * (y0 + y1) / 2
+                caja("Plaza_parterres", "piedra_osc", (cx_, cy_, zp + 0.12), (x1 - x0, y1 - y0, 0.24))
+                for (bx_, by_, lx, ly) in ((cx_, sy * y0, x1 - x0, 0.25), (cx_, sy * y1, x1 - x0, 0.25),
+                                           (sx * x0, cy_, 0.25, y1 - y0), (sx * x1, cy_, 0.25, y1 - y0)):
+                    caja("Plaza_bordillos", "piedra", (bx_, by_, zp + 0.2), (lx, ly, 0.4))
+    for ang_c in (0, 90, 180, 270):  # los cuatro caminos: de cada lado al anillo, y se acaban a 1 m de él
+        a = math.radians(ang_c); ux, uy = math.cos(a), math.sin(a)
+        r0, r1 = R_ANILLO + 1.0, (hx if ux else hy) - paseo
+        caja("Plaza_caminos", "acera", (ux * (r0 + r1) / 2, uy * (r0 + r1) / 2, zp + 0.03), (r1 - r0, camino, 0.06), ang_c)
+    for i in range(4):               # paseo perimetral
+        a = math.radians(90 * i); ux, uy = math.cos(a), math.sin(a)
+        caja("Plaza_caminos", "acera", (ux * (hx - paseo / 2), uy * (hy - paseo / 2), zp + 0.03), (paseo, 2 * hy, 0.06), 90 * i)
+    k_b = 0
+    for t in [x for x in range(-int(hx) + 10, int(hx) - 9, 9)]:   # árboles muertos en el borde exterior de los parterres
+        for (x, y) in ((t, hy - paseo - 1.6), (t, -(hy - paseo - 1.6)), (hx - paseo - 1.6, t), (-(hx - paseo - 1.6), t)):
+            if abs(t) < camino: continue
+            arbol(x, y, zp + 0.24, 4.2 + rnd.random() * 1.6); arboles.append((x, y))
+            # banco en el paseo, de espaldas a la calle y mirando al roble
+            ux, uy = (0, 1 if y > 0 else -1) if abs(y) > abs(x) else (1 if x > 0 else -1, 0)
+            bx_, by_ = x + ux * 2.9 + uy * 4.5, y + uy * 2.9 + ux * 4.5
+            ang_b = math.degrees(math.atan2(ux, -uy))
+            if abs(bx_) < hx - 0.8 and abs(by_) < hy - 0.8:
+                k_b += 1
+                caja("Bancos", "cobertizo", (bx_, by_, zp + 0.42), (1.8, 0.5, 0.08), ang_b)
+                caja("Bancos", "cobertizo", (bx_ + ux * 0.24, by_ + uy * 0.24, zp + 0.72), (1.8, 0.06, 0.6), ang_b)
+
     ultimo = {}
     for px, py, nx, ny, z, calle, ang, lado, s in aceras:
         if calle != BULEVAR: continue
@@ -414,8 +472,8 @@ def generar(D, cota, semilla=1226):
     intentos = 0
     while len(arboles) < 70 and intentos < 6000:
         intentos += 1
-        r = 40 + rnd.random() * (R_CASCO - 40); t = rnd.random() * 2 * math.pi
-        x, y = r * math.cos(t), r * math.sin(t)
+        x, y = -185 + rnd.random() * 385, -185 + rnd.random() * 300    # patios de las manzanas
+        if not en_casco(x, y): continue
         if G.casa_en(x, y, 3.0) is not None or G.en_calzada(x, y, 3.0) or G.en_plaza(x, y, 4.0): continue
         if any(math.hypot(x - a, y - b) < 12 for a, b in arboles): continue
         if any(_segd(x, y, a, b, e, f) < 3.0 for _, _, a, b, e, f in callejones): continue
@@ -428,12 +486,10 @@ if __name__ == "__main__":
     import json, os, collections, time
     AQUI = os.path.dirname(os.path.abspath(__file__))
     D = json.load(open(os.path.join(AQUI, "oakhaven.json"), encoding="utf-8"))
-    # Relieve: el mismo de construir_oakhaven.py (se copia aquí sólo para la prueba)
-    src = open(os.path.join(AQUI, "construir_oakhaven.py"), encoding="utf-8").read()
-    ini = src.index("# ── RELIEVE"); fin = src.index("# ── CONVERSIONES")
-    ns = {"math": math, "D": D}; exec(src[ini:fin], ns)
+    import sys; sys.path.insert(0, AQUI)
+    import plano_v2
     t0 = time.time()
-    P, info = generar(D, ns["cota"])
+    P, info = generar(D, plano_v2.cota)
     print("%.1f s · %d piezas · %s" % (time.time() - t0, len(P), info))
     for (tipo, malla, mat), n in sorted(collections.Counter((p[0], p[1], p[2]) for p in P).items()):
         print("  %-18s %-8s %-11s %5d" % (tipo, malla, mat, n))
