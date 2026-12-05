@@ -108,7 +108,7 @@ COLORES = {  # tonos de las paletas de 04-arte, aclarados para que el blockout s
     "casa": (0.36, 0.40, 0.43), "casa_res": (0.43, 0.46, 0.48), "tejado": (0.16, 0.19, 0.22), "cobertizo": (0.30, 0.31, 0.32),
     "calle": (0.20, 0.23, 0.26), "carretera": (0.26, 0.28, 0.30), "senda": (0.33, 0.31, 0.27), "plaza": (0.30, 0.33, 0.35),
     "anillo": (0.02, 0.02, 0.03), "roble": (0.01, 0.01, 0.01), "hotel": (0.42, 0.17, 0.13), "hotel_tejado": (0.10, 0.09, 0.10),
-    "piedra": (0.45, 0.46, 0.44), "piedra_osc": (0.22, 0.23, 0.22), "civico": (0.50, 0.48, 0.42), "ladrillo": (0.40, 0.24, 0.17),
+    "piedra": (0.45, 0.46, 0.44), "piedra_osc": (0.22, 0.23, 0.22), "civico": (0.48, 0.48, 0.47), "ladrillo": (0.40, 0.24, 0.17),
     "vidrio": (0.30, 0.48, 0.16), "verde": (0.25, 0.40, 0.14), "andrew": (0.55, 0.40, 0.22), "agua": (0.05, 0.12, 0.12),
     "lapida": (0.55, 0.56, 0.55), "tejo": (0.03, 0.05, 0.04), "fosa": (0.0, 0.0, 0.0),
     "suelo": (0.10, 0.10, 0.10),
@@ -498,11 +498,25 @@ def comprobar_terreno():
 # Desde el Output Log: py ".../construir_oakhaven.py"            → construye todo
 #                     py ".../construir_oakhaven.py" comprobar  → sólo comprueba el terreno
 import sys
-if len(sys.argv) > 1 and sys.argv[1] == "comprobar":
+def _en_play():
+    try:
+        return unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).is_in_play_in_editor()
+    except Exception:
+        return False
+
+if _en_play():
+    # En Play, las funciones de assets no responden: el script creería que M_Blockout no existe e intentaría crearlo.
+    unreal.log_error("Oakhaven · el editor está en Play. Para la partida (Esc) y vuelve a ejecutar el script. No se ha tocado nada.")
+elif len(sys.argv) > 1 and sys.argv[1] == "comprobar":
     comprobar_terreno()
 elif len(sys.argv) > 1 and sys.argv[1] == "luz":   # py ".../construir_oakhaven.py" luz → sólo rehace la luz
     BASE = _material_base()
     montar_luz()
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+elif len(sys.argv) > 1 and sys.argv[1] == "colores":   # py ".../construir_oakhaven.py" colores → aplica COLORES a los MI_Blockout_*
+    BASE = _material_base()
+    for nombre in COLORES:
+        mat(nombre)
+    unreal.log("Oakhaven · colores actualizados: %d materiales." % len(COLORES))
 else:
     construir()
