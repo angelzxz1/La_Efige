@@ -1,0 +1,40 @@
+# LA EFIGE · .gitignore para el proyecto de Unreal Engine 5.8
+# Copiar a la raíz del proyecto como ".gitignore" ANTES del primer commit.
+
+# --- Lo que Unreal regenera solo ---
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+
+# --- IDE y sistema ---
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+Thumbs.db
+.DS_Store
+*.log
+
+# --- Copias de seguridad de Blender ---
+*.blend1
+*.blend2
+
+# --- Contenido de Fab / Megascans: SE DESCARGA APARTE (decisión del autor, 4-XII-2026) ---
+# Cada asset está apuntado en Fab/fab_manifiesto.json para volver a descargarlo desde Fab.
+# Si el primer asset que bajes cae en otra carpeta, añádela aquí antes de hacer commit.
+Content/Fab/
+Content/Megascans/
+Content/MSPresets/
+
+# --- Carpetas personales de desarrollador ---
+Content/Developers/
+Content/Collections/

@@ -1,0 +1,52 @@
+# LA EFIGE · .gitattributes para el proyecto de Unreal Engine 5.8 con Git LFS
+# Copiar a la raíz del proyecto como ".gitattributes" ANTES del primer commit.
+# «lockable» permite bloquear el archivo (git lfs lock) para que dos personas no editen el mismo binario.
+
+# Unreal
+*.uasset  filter=lfs diff=lfs merge=lfs -text lockable
+*.umap    filter=lfs diff=lfs merge=lfs -text lockable
+
+# Modelos y fuentes de arte
+*.blend   filter=lfs diff=lfs merge=lfs -text lockable
+*.fbx     filter=lfs diff=lfs merge=lfs -text
+*.obj     filter=lfs diff=lfs merge=lfs -text
+*.glb     filter=lfs diff=lfs merge=lfs -text
+*.usd     filter=lfs diff=lfs merge=lfs -text
+*.usdz    filter=lfs diff=lfs merge=lfs -text
+*.abc     filter=lfs diff=lfs merge=lfs -text
+
+# Imágenes, heightmaps y texturas
+*.png     filter=lfs diff=lfs merge=lfs -text
+*.jpg     filter=lfs diff=lfs merge=lfs -text
+*.jpeg    filter=lfs diff=lfs merge=lfs -text
+*.tga     filter=lfs diff=lfs merge=lfs -text
+*.tif     filter=lfs diff=lfs merge=lfs -text
+*.tiff    filter=lfs diff=lfs merge=lfs -text
+*.exr     filter=lfs diff=lfs merge=lfs -text
+*.hdr     filter=lfs diff=lfs merge=lfs -text
+*.psd     filter=lfs diff=lfs merge=lfs -text lockable
+*.kra     filter=lfs diff=lfs merge=lfs -text lockable
+*.r16     filter=lfs diff=lfs merge=lfs -text
+*.raw     filter=lfs diff=lfs merge=lfs -text
+
+# Audio y vídeo
+*.wav     filter=lfs diff=lfs merge=lfs -text
+*.mp3     filter=lfs diff=lfs merge=lfs -text
+*.ogg     filter=lfs diff=lfs merge=lfs -text
+*.flac    filter=lfs diff=lfs merge=lfs -text
+*.mp4     filter=lfs diff=lfs merge=lfs -text
+*.mov     filter=lfs diff=lfs merge=lfs -text
+
+# Documentos y comprimidos
+*.docx    filter=lfs diff=lfs merge=lfs -text
+*.pdf     filter=lfs diff=lfs merge=lfs -text
+*.zip     filter=lfs diff=lfs merge=lfs -text
+*.7z      filter=lfs diff=lfs merge=lfs -text
+
+# Texto: finales de línea normalizados
+*.py      text eol=lf
+*.md      text
+*.json    text
+*.ini     text
+*.uproject text
+*.uplugin  text
