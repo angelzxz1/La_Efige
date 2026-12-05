@@ -5,7 +5,7 @@ Juego de terror narrativo en tercera persona, adaptación de la novela *La Efige
 ## La fuente de verdad
 
 - **Biblia:** `D:\The effigy\LA EFIGE - Juego\00_BIBLIA_DE_CONTEXTO.md`. Léela antes de crear nada: §0 (protocolo y checklist), §2 (lo intocable) y §16 (producción en Unreal). Si algo de este proyecto choca con la biblia, **manda la biblia**.
-- **El pueblo:** `08 Fuentes (markdown)/12-mapa-pueblo.md` (lugares, cotas, propuestas) y `geo_pueblo.py` (la geometría).
+- **El pueblo:** `08 Fuentes (markdown)/12-mapa-pueblo.md` (lugares, cotas, propuestas) y `10 Unreal/La_Efige 5.8/Blockout/plano_v2.py` (la geometría; el v1 está en `_versiones/plano_v1 (3-XII-2026)/`).
 - **El mapa de Damian** (cuaderno → portátil → teléfono): `08 Fuentes (markdown)/13-mapa-de-damian.md`.
 - **Assets de Fab:** `08 Fuentes (markdown)/14-fab-lista-de-compra.md` y `10 Unreal/Fab/fab_manifiesto.json`.
 - **No edites la biblia ni los documentos del autor sin que te lo pida.** Si fijas un hecho de diseño nuevo, propónselo y que él decida.
