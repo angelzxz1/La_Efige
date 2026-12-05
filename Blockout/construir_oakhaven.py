@@ -231,8 +231,13 @@ def limpiar():
 
 # ── EL PUEBLO ──
 def construir():
+    # Primero el terreno: si no está o no coincide, no se toca nada (ni se borra el blockout anterior).
+    if not comprobar_terreno():
+        unreal.log_error("Oakhaven · construcción CANCELADA: el terreno no pasa la comprobación. No se ha borrado ni colocado nada.")
+        return
+    global BASE
+    BASE = _material_base()   # sólo crea M_Blockout si no existe todavía
     limpiar()
-    comprobar_terreno()   # antes de colocar nada, para que el rayo sólo toque el Landscape
     casas = D["casas"]
     tareas = 13
     with unreal.ScopedSlowTask(tareas, "Levantando Oakhaven…") as tarea:
@@ -381,31 +386,41 @@ def comprobar_terreno():
         mundo = unreal.EditorLevelLibrary.get_editor_world()
     puntos = [("roble", 0, 0), ("portón del hotel", 10, 358), ("San Cipriano", -318, 182), ("tumba de Margaretha", -384, 344),
               ("estación", 382, -212), ("casa vieja", -480, 52), ("arroyo", -515, 60), ("monte NE", 300, 400)]
-    errores = []
+    canal = getattr(unreal.TraceTypeQuery, "ECC_VISIBILITY", None) or unreal.TraceTypeQuery.TRACE_TYPE_QUERY1
+    ignorar = [a for a in EAS.get_all_level_actors() if unreal.Name(ETIQUETA) in list(a.tags)]  # el rayo atraviesa el blockout
+    errores = []      # diferencia de cota en los puntos que sí tocan el Landscape
+    sin_terreno = []  # puntos sin suelo, o cuyo suelo no es el Landscape
     for nombre, x, y in puntos:
         ini = ue(x, y, 400); fin = ue(x, y, -400)
-        hit = unreal.SystemLibrary.line_trace_single(mundo, ini, fin, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [],
+        hit = unreal.SystemLibrary.line_trace_single(mundo, ini, fin, canal, False, ignorar,
                                                      unreal.DrawDebugTrace.NONE, True)
         if isinstance(hit, tuple):
             hit = hit[1] if len(hit) > 1 and hit[0] else None
         if not hit:
-            unreal.log_warning("Oakhaven · comprobación: no hay suelo bajo %s. ¿Falta importar el Landscape?" % nombre); continue
+            unreal.log_warning("Oakhaven · %-20s SIN SUELO. ¿Falta importar el Landscape?" % nombre)
+            sin_terreno.append(nombre); continue
         datos = hit.to_tuple(); z = None; actor = None
         for v in datos:
             if z is None and isinstance(v, unreal.Vector): z = v.z / 100.0
-            if isinstance(v, unreal.Actor): actor = v
-        if actor is not None and unreal.Name(ETIQUETA) in list(actor.tags):
-            continue  # ha tocado una pieza del blockout, no el terreno
+            if actor is None and isinstance(v, unreal.Actor): actor = v
+        if actor is None or not isinstance(actor, unreal.LandscapeProxy):
+            quien = actor.get_actor_label() if actor is not None else "?"
+            unreal.log_warning("Oakhaven · %-20s el rayo toca «%s», no el Landscape." % (nombre, quien))
+            sin_terreno.append(nombre); continue
         esperado = cota(x, y)
         errores.append(abs(z - esperado))
         unreal.log("Oakhaven · %-20s terreno %+7.2f m · esperado %+7.2f m" % (nombre, z, esperado))
-    if errores:
-        peor = max(errores)
-        if peor < 1.0:
-            unreal.log("Oakhaven · TERRENO CORRECTO (error máximo %.2f m)." % peor)
-        else:
-            unreal.log_error("Oakhaven · EL TERRENO NO COINCIDE (error máximo %.1f m). Si el relieve parece girado, vuelve a importar "
-                             "Oakhaven_Heightmap_1009_TRASPUESTO.png. Si está desplazado, comprueba Location 0,0,0 y Scale 150/150/100." % peor)
+    if sin_terreno:
+        unreal.log_error("Oakhaven · NO HAY TERRENO en %d de %d puntos (%s). Importa el Landscape (LEEME_blockout.md) "
+                         "con Location 0,0,0 y Scale 150/150/100." % (len(sin_terreno), len(puntos), ", ".join(sin_terreno)))
+        return False
+    peor = max(errores)
+    if peor < 1.0:
+        unreal.log("Oakhaven · TERRENO CORRECTO en los %d puntos (error máximo %.2f m)." % (len(puntos), peor))
+        return True
+    unreal.log_error("Oakhaven · EL TERRENO NO COINCIDE (error máximo %.1f m). Si el relieve parece girado, vuelve a importar "
+                     "Oakhaven_Heightmap_1009_TRASPUESTO.png. Si está desplazado, comprueba Location 0,0,0 y Scale 150/150/100." % peor)
+    return False
 
 # Desde el Output Log: py ".../construir_oakhaven.py"            → construye todo
 #                     py ".../construir_oakhaven.py" comprobar  → sólo comprueba el terreno
@@ -413,5 +428,4 @@ import sys
 if len(sys.argv) > 1 and sys.argv[1] == "comprobar":
     comprobar_terreno()
 else:
-    BASE = _material_base()
     construir()
