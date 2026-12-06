@@ -5,7 +5,8 @@ Antes:  blender -b ".../grand_hotel_heinrich_v3_realismo.blend" --python blender
 Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, crea instancias y coloca)
                        py ".../Scripts/importar_hotel.py" colocar    (sólo vuelve a colocar los actores)
                        py ".../Scripts/importar_hotel.py" colores    (vuelve a teñir las instancias con materiales.json)
-                       py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB)
+                       py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB;
+                                                                      antes, importar_fab_cache.py si vienen de la caché)
 Las puertas no van aquí: salen aparte de Blender y las coloca puertas_hotel.py (BP_Puerta_Hotel).
 
 · Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender, con UV0 en metros (precisión completa).
@@ -50,6 +51,28 @@ TEXTURAS_FAB = {
     "HOT_Pizarra": dict(base=FAB + "/Slate_Roof_tbjjcgor/Medium/tbjjcgor_tier_2/Textures/T_tbjjcgor_2K",
                         tamano=2.0, desaturacion=0.85, tinte=(0.92, 0.95, 1.0), brillo=0.8, rugosidad=1.0, humedad=0.35),
 }
+# El resto (importar_fab_cache.py): tinte = color de Blender ya con la paleta (tinte()) ÷ luminancia media lineal de la
+# textura («lum»), así el tono medio no cambia y la textura sólo pone el detalle. Interiores con menos desaturación.
+_GRANITO = FAB + "/Gray_Granite_tgvgdiuv/Medium/tgvgdiuv_tier_2/Textures/T_tgvgdiuv_2K"
+_HIERRO = FAB + "/Rusty_Metal_vmghfhro/Medium/vmghfhro_tier_2/Textures/T_vmghfhro_2K"
+_PINTURA = FAB + "/Flaked_Paint_Wall_ub1meemn/Medium/ub1meemn_tier_2/Textures/T_ub1meemn_2K"
+# (Wooden Planks NO sirve: es un objeto 3D y su textura es un atlas que no se repite. La madera —tablones, escalera,
+#  forjados— sigue en color plano hasta que haya una superficie de tablas de Fab.)
+_GRAVA = FAB + "/Gravel_Road_vgxidjt/Medium/vgxidjt_tier_2/Textures/T_vgxidjt_2K"
+_TIERRA = FAB + "/Gravel_Ground_vi0maebg/Medium/vi0maebg_tier_2/Textures/T_vi0maebg_2K"
+for _n, _f in {
+    "HOT_Piedra_clara":          dict(base=_GRANITO, lum=0.144, tamano=1.0, desaturacion=1.0, normal=0.6),
+    "HOT_Zocalo_almohadillado":  dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0),
+    "HOT_Granito_pulido":        dict(base=_GRANITO, lum=0.144, tamano=1.0, desaturacion=1.0, rugosidad=0.45, normal=0.3),
+    "HOT_Losas_de_piedra":       dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0, humedad=0.3),
+    "HOT_Hierro_forjado":        dict(base=_HIERRO, lum=0.067, tamano=1.0, desaturacion=0.9),
+    "HOT_Pintura_verde_oscuro":  dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
+    "Puerta_cerrada":            dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=0.8),
+    "Enjalbegada":               dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
+    "HOT_Grava":                 dict(base=_GRAVA, lum=0.178, tamano=2.0, desaturacion=1.0),
+    "HOT_Tierra":                dict(base=_TIERRA, lum=0.103, tamano=2.0, desaturacion=1.0),
+}.items():
+    TEXTURAS_FAB[_n] = _f
 EAL = unreal.EditorAssetLibrary
 EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
@@ -205,17 +228,24 @@ def texturas_fab():
                 t.set_editor_property("virtual_texture_streaming", False)     # el maestro usa muestreadores normales
                 EAL.save_asset(t.get_path_name().split(".")[0], only_if_is_dirty=False)
         ruta = "%s/MI_Hotel_%s" % (MATS, nombre)
-        mi = unreal.load_asset(ruta)
+        mi = unreal.load_asset(ruta) if EAL.does_asset_exist(ruta) else None
+        if mi is None:
+            unreal.log_warning("Oakhaven · hotel: no existe %s" % ruta); continue
         for k, t in texs.items():
             MEL.set_material_instance_texture_parameter_value(mi, k, t)
         MEL.set_material_instance_static_switch_parameter_value(mi, "Proyeccion_mundo", False)   # UV en metros, no triplanar
         MEL.set_material_instance_scalar_parameter_value(mi, "Tiling", 1.0 / f["tamano"])
         MEL.set_material_instance_scalar_parameter_value(mi, "Tamano_mundo_m", f["tamano"])        # por si se vuelve al triplanar
+        if "lum" in f:                                                   # tinte desde el color de Blender (paleta)
+            t_ = [c / f["lum"] for c in tinte(nombre, colores[nombre]["color"])]
+        else:
+            t_ = list(f["tinte"])
         MEL.set_material_instance_scalar_parameter_value(mi, "Desaturacion", f["desaturacion"])
-        MEL.set_material_instance_scalar_parameter_value(mi, "Brillo", f["brillo"])
-        MEL.set_material_instance_scalar_parameter_value(mi, "Rugosidad", f["rugosidad"])
+        MEL.set_material_instance_scalar_parameter_value(mi, "Brillo", f.get("brillo", 1.0))
+        MEL.set_material_instance_scalar_parameter_value(mi, "Rugosidad", f.get("rugosidad", 1.0))
         MEL.set_material_instance_scalar_parameter_value(mi, "Humedad", f.get("humedad", 0.0))
-        MEL.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(*f["tinte"], 1))
+        MEL.set_material_instance_scalar_parameter_value(mi, "Intensidad_normal", f.get("normal", 1.0))
+        MEL.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(*t_, 1))
         MEL.update_material_instance(mi)
         EAL.save_asset(ruta, only_if_is_dirty=False)
         unreal.log("Oakhaven · hotel: %s con texturas de Fab" % nombre)

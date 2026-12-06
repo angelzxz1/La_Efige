@@ -3,9 +3,9 @@
 > Sección: **construcción del hotel** (exterior, interior, puertas, sistemas del edificio).
 > Fuentes: biblia §4.8, §10.3, §10.5, §10.6 y §16 · `09 Planos/v3/plano_v3.py` · `08 Fuentes (markdown)/07-lore-00-indice.md` (objetos MAN) · `12-mapa-pueblo.md` P13.
 > Si algo de aquí choca con la biblia, manda la biblia.
-> Marca `[x]` lo terminado y añade la fecha. Lo que necesita decisión del autor lleva **❓ DECIDIR**.
+> Marca `[x]` lo terminado y añade la fecha; `[~]`, hecho de forma provisional. Lo que necesita decisión del autor lleva **❓ DECIDIR**.
 
-Última revisión: 5-XII-2026
+Última revisión: 6-XII-2026
 
 ---
 
@@ -14,7 +14,7 @@
 - [x] Modelo de Blender (plano v3) exportado en 13 mallas e importado con Nanite en `/Game/Efige/Hotel/Mallas` (`importar_hotel.py`). — 5-XII
 - [x] Colocado sobre la terraza de +13,5 (planta baja a +15; fachada en y 232). — 5-XII
 - [x] Una instancia de `M_Oakhaven_Superficie` por material, con el color de Blender pasado por la paleta. — 5-XII
-- [x] Texturas de Fab: **ladrillo** (Brick Wall Worn) y **pizarra** (Slate Roof), proyectadas desde el mundo. — 5-XII
+- [x] Texturas de Fab: **ladrillo** (Brick Wall Worn) y **pizarra** (Slate Roof). — 5-XII (desde el 6-XII, por UV)
 - [x] Puertas separadas de las mallas: 45 hojas, cada una un `BP_Puerta_Hotel` con bisagra (`puertas_hotel.py`). — 5-XII
 
 ---
@@ -24,7 +24,7 @@
 - [x] **UV automáticas en las mallas de Blender** (6-XII-2026). `blender_exportar_hotel.py` (uv_metros) proyecta en caja a escala real (1 UV = 1 m) en todas las mallas del hotel y en las hojas de puerta (en el marco de la hoja: la veta gira con ella). Precisión completa de UV en Unreal. Ladrillo y pizarra pasan de triplanar a UV (Tiling 0,5 = 2 m por repetición): una lectura por textura en vez de tres. Decidido con el autor: UV automáticas + UV a mano sólo en las piezas de cerca.
 - [x] **Ladrillo continuo** (6-XII-2026). `uv_ladrillo_continuo` en `blender_exportar_hotel.py`: en todo el ladrillo del hotel (muros de las dos plantas, torre, porche, chimeneas, buhardillas) las hiladas doblan las esquinas y entran en las jambas sin cortarse; la única costura de cada contorno queda en la esquina más al norte (la trasera). Se rehace solo al reexportar.
 - [ ] **Hiladas a la altura de dinteles e impostas.** El UV sólo puede fijar una altura; para que todas casen, las alturas del modelo tendrían que ser múltiplos de la hilada de la textura de Fab. Mirarlo cuando se cierre el modelo.
-- [ ] **UV de detalle en piedra, madera y pintura** (puerta del porche, cornisas, impostas, recercos y esquinales, escalera, la 106). Hoy esos materiales son de color plano, así que la UV a mano no se ve ni se puede comprobar. Depende de §2: cuando llegue cada textura de Fab, decidir pieza a pieza. Para las molduras hace falta una *trim sheet* (no está en `14-fab-lista-de-compra.md`).
+- [ ] **UV de detalle.** Revisado el 6-XII con las texturas nuevas: granito, pintura desconchada, metal oxidado y grava no tienen dirección, así que la UV automática en metros les basta (comprobado en el porche y la esquina suroeste). Sólo hará falta UV a mano cuando llegue una textura con dirección: **madera** (veta de suelos, escalera, tablones) y una ***trim sheet*** para molduras y cornisas (no están en `14-fab-lista-de-compra.md`).
 - [ ] **Bandas crema del ladrillo.** Se perdieron al poner el ladrillo de Megascans. Repintarlas en el material (una banda cada 1,20 m) o con una malla de banda en la fachada.
 - [ ] **Suelos reales por sala.** Hoy son los forjados en color plano. Hacen falta: madera (habitaciones, salones), baldosa hidráulica (vestíbulo, porche), piedra (cocina, office, sótano), ladrillo/tierra (carbonera, bodega).
 - [ ] **Techos** de cada planta, con molduras en vestíbulo, comedor y salones.
@@ -47,18 +47,18 @@
 
 Instancias que siguen en **color plano** y lo que les toca (ver `14-fab-lista-de-compra.md`):
 
-- [ ] `HOT_Piedra_clara` — piedra caliza o arenisca clara: dovelas, recercados, zócalo, pretiles.
-- [ ] `HOT_Pintura_verde_oscuro` — madera pintada desconchada: carpintería, puertas exteriores.
-- [ ] `HOT_Hierro_forjado` — metal oxidado: verja, crestería, rótulo, balcones.
-- [ ] `HOT_Granito_pulido` — granito: columnas del porche.
+- [~] `HOT_Piedra_clara` — **Gray Granite**, desaturado y teñido con el crema de Blender, 1 m por repetición (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`). Provisional: el grano de granito se nota; lo ideal es una caliza o arenisca clara (añadir a la lista de compra). La Kinnekulle Limestone descargada con Bridge no sirve (es rojiza, sin normal y empaquetada para otra ruta).
+- [x] `HOT_Pintura_verde_oscuro` — **Flaked Paint Wall** teñido de verde oscuro (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`).
+- [x] `HOT_Hierro_forjado` — **Rusty Metal**, desaturado al 90 % (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`).
+- [x] `HOT_Granito_pulido` — **Gray Granite**, rugosidad 0,45 (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`). También `HOT_Zocalo_almohadillado`.
 - [ ] `HOT_Baldosa_del_porche` — baldosa hidráulica (también el vestíbulo).
-- [ ] `HOT_Losas_de_piedra` — escalinata y terraza.
-- [ ] `HOT_Grava` — **Gravel Road**: los 40 m de grava y la glorieta.
-- [ ] `HOT_Tablones_viejos` — tablones de las ventanas tapiadas.
+- [x] `HOT_Losas_de_piedra` — **Gray Granite** con humedad 0,3 (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`).
+- [x] `HOT_Grava` — **Gravel Road** (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`). `HOT_Tierra` → **Gravel Ground**.
+- [ ] `HOT_Tablones_viejos` — tablones de las ventanas tapiadas. **Falta una superficie de tablas de Fab:** la *Wooden Planks* descargada es un objeto 3D y su textura es un atlas que no se repite (probada y quitada el 6-XII). Lo mismo para `Clavada_tapiada`, `Escalera` y `Forjado`.
 - [ ] `HOT_Hiedra_seca`, `HOT_Seto_muerto`, `HOT_Cesped_muerto`, `HOT_Tierra`, `HOT_Corteza` — vegetación muerta.
 - [ ] `HOT_Letras_doradas` — el rótulo GRAND HOTEL HEINRICH (metal dorado gastado; ¿cuenta como color pleno? ❓ DECIDIR).
 - [ ] `HOT_Esfera_del_reloj` — las tres esferas paradas a las **5:54**.
-- [ ] `Forjado`, `Escalera`, `Puerta_cerrada`, `Clavada_tapiada`, `Enjalbegada` — materiales de trabajo del blockout; sustituirlos por los reales.
+- [ ] `Forjado`, `Escalera`, `Puerta_cerrada`, `Clavada_tapiada`, `Enjalbegada` — materiales de trabajo del blockout; sustituirlos por los reales. Provisional desde el 6-XII: `Puerta_cerrada` y `Enjalbegada` con **Flaked Paint Wall**; la madera, en color plano (ver `HOT_Tablones_viejos`).
 - [ ] Interiores: papel pintado, yeso húmedo, madera de suelo, sábanas, terciopelo (`REA_Cortina_terciopelo`, color pleno permitido).
 - [ ] **Desconchones, manchas de humedad y hollín** (decals) en las alas selladas.
 - [ ] Revisar la **paleta**: saturación ≤ 12 % fuera, salvo ladrillo, farol y terciopelo; el suelo nunca más claro que el cielo.
