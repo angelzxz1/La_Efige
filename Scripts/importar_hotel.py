@@ -61,6 +61,8 @@ _TABLONES = FAB + "/Wooden_Planks_ugtnbcko/Medium/ugtnbcko_tier_2/Textures/T_ugt
 _TABLAS = FAB + "/Wood_Planks_throbglfw/Medium/throbglfw_tier_2/Textures/T_throbglfw_2K"            # 2×2 m, tablas en V
 _ARENISCA = FAB + "/Rough_Sandstone_Rock_xfhsecm/Medium/xfhsecm_tier_2/Textures/T_xfhsecm_2K"
 _BALDOSA = FAB + "/Patterned_Floor_Tiles_ugcoeg0s/Medium/ugcoeg0s_tier_2/Textures/T_ugcoeg0s_2K"
+_BALDOSA_SUCIA = FAB + "/Dirty_Floor_Tiles_vdckbav/Medium/vdckbav_tier_2/Textures/T_vdckbav_2K"         # 4×1 m
+_PAPEL = FAB + "/Old_Decorative_Wallpaper_uf2vbflaw/Medium/uf2vbflaw_tier_2/Textures/T_uf2vbflaw_2K"     # 1×1 m
 # Telas de ScansLibrary: color, normal y rugosidad sueltas (sin ORM) → Rugosidad_sola en el maestro.
 _TELA = "/Game/ScansLibrary/Fabric/C_%s/Texture/T_C_%s_"
 def _tela(n):
@@ -74,7 +76,6 @@ for _n, _f in {
     "HOT_Losas_de_piedra":       dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0, humedad=0.3),
     "HOT_Hierro_forjado":        dict(base=_HIERRO, lum=0.067, tamano=1.0, desaturacion=0.9),
     "HOT_Pintura_verde_oscuro":  dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
-    "Puerta_cerrada":            dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=0.8),
     "Enjalbegada":               dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
     "HOT_Grava":                 dict(base=_GRAVA, lum=0.178, tamano=2.0, desaturacion=1.0),
     "HOT_Tablones_viejos":       dict(base=_TABLONES, lum=0.104, tamano=4.0, proporcion=2.0, desaturacion=0.9),
@@ -84,6 +85,13 @@ for _n, _f in {
     "HOT_Baldosa_del_porche":    dict(base=_BALDOSA, lum=0.172, tamano=2.0, desaturacion=0.88),
     "REA_Cortina_terciopelo":    dict(texs=_tela("Red_Velvet_Fabric_wXugVQ"), lum=(0.087, 0.007, 0.010), tamano=0.5,
                                       desaturacion=0.0, rugosidad_sola=True),       # granate: color pleno permitido
+    # Interior por sala (blender_exportar_hotel.SALA_MAT). Yeso, pared clara y techo: color plano hasta tener textura.
+    "INT_Pared_papel":           dict(base=_PAPEL, lum=0.218, tamano=1.0, desaturacion=0.7),
+    "INT_Suelo_madera":          dict(base=_TABLAS, lum=0.140, tamano=2.0, desaturacion=0.6),
+    "INT_Suelo_baldosa":         dict(base=_BALDOSA, lum=0.172, tamano=2.0, desaturacion=0.7),
+    "INT_Suelo_baldosa_sucia":   dict(base=_BALDOSA_SUCIA, lum=0.100, tamano=4.0, proporcion=4.0, desaturacion=0.8),
+    "INT_Suelo_piedra":          dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0, humedad=0.3),
+    "INT_Suelo_tierra":          dict(base=_TIERRA, lum=0.103, tamano=2.0, desaturacion=1.0),
     "REA_Sabanas_polvo":         dict(texs=_tela("White_Gray_Linen_Fabric_yqNfTr"), lum=0.443, tamano=0.5,
                                       desaturacion=1.0, rugosidad_sola=True),
     "HOT_Tierra":                dict(base=_TIERRA, lum=0.103, tamano=2.0, desaturacion=1.0),
@@ -232,7 +240,33 @@ def colocar(nombres):
 
 # Latón: MI_Brass_dim de RealMaterials (procedural, tres capas; no es Megascans ni va por el maestro de Oakhaven).
 # La instancia del hotel pasa a ser hija suya; es interior, fuera de la regla del 12 %.
-LATON = {"REA_Laton": "/Game/RealMaterials/Materials/MI_Brass_dim"}
+LATON = {"REA_Laton": "/Game/RealMaterials/Materials/MI_Brass_dim",
+         "HOT_Letras_doradas": "/Game/RealMaterials/Materials/MI_Brass_dim"}     # (hoy, los herrajes del portón)
+
+# El hotel está reparado (decisión del autor, 6-XII): las puertas, como nuevas. Pintura satinada en color plano, sin
+# desconchones. Puerta_pintura_nueva = el verde de la carpintería, sólo para las hojas exteriores (puertas_hotel.py).
+PLANOS = {"Puerta_cerrada": dict(color_de="Puerta_cerrada", rugosidad=0.35),
+          "Puerta_pintura_nueva": dict(color_de="HOT_Pintura_verde_oscuro", rugosidad=0.35)}
+
+
+def planos():
+    MEL = unreal.MaterialEditingLibrary; maestro = unreal.load_asset(MAESTRO)
+    for nombre, f in PLANOS.items():
+        ruta = "%s/MI_Hotel_%s" % (MATS, nombre)
+        if EAL.does_asset_exist(ruta):
+            mi = unreal.load_asset(ruta)
+        else:
+            mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset("MI_Hotel_" + nombre, MATS, unreal.MaterialInstanceConstant,
+                                                                         unreal.MaterialInstanceConstantFactoryNew())
+            mi.set_editor_property("parent", maestro)
+        MEL.clear_all_material_instance_parameters(mi)
+        r, g, b = tinte(f["color_de"], colores[f["color_de"]]["color"])
+        MEL.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(r, g, b, 1))
+        MEL.set_material_instance_texture_parameter_value(mi, "Albedo", unreal.load_asset(BLANCA))
+        MEL.set_material_instance_scalar_parameter_value(mi, "Rugosidad", f["rugosidad"])
+        MEL.update_material_instance(mi)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
+        unreal.log("Oakhaven · hotel: %s en pintura nueva (color plano)" % nombre)
 
 
 def laton():
@@ -300,11 +334,13 @@ colores.pop("REA_Niebla", None)
 if modo == "fab":
     texturas_fab()
     laton()
+    planos()
     raise SystemExit
 if modo == "colores":
     instancias(colores, recolorear=True)
     texturas_fab()                      # las que tienen Megascans no se quedan con el color plano
     laton()
+    planos()
     unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
     raise SystemExit
 if modo == "colocar":
@@ -313,5 +349,6 @@ else:
     instancias(colores)
     texturas_fab()
     laton()
+    planos()
     nombres = importar_mallas()
 colocar(nombres)

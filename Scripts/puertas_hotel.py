@@ -28,6 +28,8 @@ CARPETA = "Oakhaven/Hotel/Puertas"
 FACHADA_Y = 232.0                        # igual que importar_hotel.py
 SUELO_Z = plano_v2.TERRAZA["z"] + 1.5
 EXTERIOR_BLOQUEADA = {"EXT_carros_izq", "EXT_carros_der", "EXT_proveedores"}
+# El hotel está reparado: las hojas exteriores llevan pintura nueva, no la carpintería desconchada (importar_hotel.PLANOS)
+SUSTITUTOS = {"HOT_Pintura_verde_oscuro": "Puerta_pintura_nueva"}
 EAL = unreal.EditorAssetLibrary
 EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
@@ -64,7 +66,7 @@ def importar():
         sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem); bs = sms.get_lod_build_settings(sm, 0)
         bs.set_editor_property("use_full_precision_u_vs", True); sms.set_lod_build_settings(sm, 0, bs)   # UV en metros
         for i, m in enumerate(sm.get_editor_property("static_materials")):
-            slot = str(m.get_editor_property("material_slot_name")); mi = "%s/MI_Hotel_%s" % (MATS, slot)
+            slot = str(m.get_editor_property("material_slot_name")); mi = "%s/MI_Hotel_%s" % (MATS, SUSTITUTOS.get(slot, slot))
             if EAL.does_asset_exist(mi):
                 sm.set_material(i, unreal.load_asset(mi))
             else:

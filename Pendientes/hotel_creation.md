@@ -26,8 +26,9 @@
 - [ ] **Hiladas a la altura de dinteles e impostas.** El UV sólo puede fijar una altura; para que todas casen, las alturas del modelo tendrían que ser múltiplos de la hilada de la textura de Fab. Mirarlo cuando se cierre el modelo.
 - [ ] **UV de detalle.** Revisado el 6-XII: granito, arenisca, pintura, metal, grava y telas no tienen dirección; la UV automática en metros les basta. La madera (Wooden Planks y Wood Planks) tiene las tablas a lo largo de V: en muros van en vertical y en suelos hacia el norte. Revisar sala por sala cuando se amueble (en algunas el suelo debería ir este-oeste) y en la escalera (las tablas, a lo largo del peldaño). Molduras: `SICKA_MouldingSet` (3D, con UV propias) en lugar de una *trim sheet*.
 - [ ] **Bandas crema del ladrillo.** Se perdieron al poner el ladrillo de Megascans. Repintarlas en el material (una banda cada 1,20 m) o con una malla de banda en la fachada.
-- [ ] **Suelos reales por sala.** Hoy son los forjados en color plano. Hacen falta: madera (habitaciones, salones), baldosa hidráulica (vestíbulo, porche), piedra (cocina, office, sótano), ladrillo/tierra (carbonera, bodega).
-- [ ] **Techos** de cada planta, con molduras en vestíbulo, comedor y salones.
+- [x] **Paredes interiores y suelos por sala** (6-XII). En la exportación (`SALA_MAT` de `blender_exportar_hotel.py`, con las salas de `geo_v3.json`): las caras de ladrillo que miran a una sala pasan a papel pintado (salones, habitaciones, vestíbulo, pasillo), yeso (servicio, cocina, baño, alas tapiadas) o pared clara (cuarto del bebé). Los suelos de trabajo de cada sala salen con su suelo: madera, baldosa hidráulica (vestíbulo), baldosa sucia (cocina, office, corredor de servicio, aseos, baño), piedra o tierra (sótano, leñera), losas (patio). El sótano y el patio conservan su piedra o ladrillo. No se toca el `.blend`. Para cambiar el material de una sala, se edita `SALA_MAT` y se reexporta.
+- [ ] **Yeso, pared clara y techos con textura.** Hoy son color plano (`INT_Pared_yeso`, `INT_Pared_clara`, `INT_Techo`). Falta una superficie de yeso de Fab (p. ej. «Old Damaged Wall» de la Fase 1). Las jambas de puertas y ventanas siguen en ladrillo por dentro.
+- [~] **Techos** de cada planta: las caras de abajo de los forjados ya son `INT_Techo` (6-XII). Faltan el techo de la planta primera (bajo la cubierta) y las molduras del vestíbulo, el comedor y los salones (`SICKA_MouldingSet`).
 - [ ] **Zócalos, rodapiés y marcos** de las puertas (las puertas ya no van pegadas al muro: falta el marco).
 - [ ] **Escaleras:** comprobar peldaños (alto/huella), barandillas y colisión de la principal (`G10`, ida y vuelta con meseta bajo el ventanal), la de servicio (`S1`) y la de atrás (`G22` → `P6`/`P13`).
 - [ ] **Cristales de las ventanas.** Comprobar si el modelo los tiene; deben cumplir la regla de luz y cristal (con luz dentro, el vidrio hace de espejo).
@@ -59,13 +60,15 @@ Instancias que siguen en **color plano** y lo que les toca (ver `14-fab-lista-de
 - [ ] `HOT_Letras_doradas` — el rótulo GRAND HOTEL HEINRICH (metal dorado gastado; ¿cuenta como color pleno? ❓ DECIDIR). **No está en Unreal:** las letras son objetos de texto de Blender y la exportación los salta. Hay que convertirlas en malla en Blender. Material: el latón de RealMaterials (`MI_Brass_dim`) teñido hacia `#C9A752`.
 - [ ] `HOT_Esfera_del_reloj` — las tres esferas paradas a las **5:54**.
 - [~] `Forjado`, `Escalera`, `Puerta_cerrada`, `Clavada_tapiada`, `Enjalbegada` — materiales de trabajo del blockout. Provisionales desde el 6-XII: madera de Fab en forjados, escalera y puertas clavadas; **Flaked Paint Wall** en `Puerta_cerrada` y `Enjalbegada`. Cuando haya suelos reales por sala (§1), cada sala con el suyo.
-- [~] Interiores. Hecho el 6-XII: sábanas (`REA_Sabanas_polvo` → **White Gray Linen**, teñido `#878174`), cortinas (`REA_Cortina_terciopelo` → **Red Velvet**, granate `#4C1D1B`, color pleno) y latón (`REA_Laton` → `MI_Brass_dim` de RealMaterials). Importados pero sin sitio todavía, porque las paredes interiores aún son de ladrillo y los suelos son forjados: **Old Decorative Wallpaper** (papel pintado) y **Dirty Floor Tiles** (cocina y office). Falta el yeso húmedo.
+- [~] Interiores. Hecho el 6-XII: sábanas (`REA_Sabanas_polvo` → **White Gray Linen**, teñido `#878174`), cortinas (`REA_Cortina_terciopelo` → **Red Velvet**, granate `#4C1D1B`, color pleno) y latón (`REA_Laton` → `MI_Brass_dim` de RealMaterials). Papel pintado (**Old Decorative Wallpaper**) y suelos (**Wood Planks**, **Patterned Floor Tiles**, **Dirty Floor Tiles**), puestos por sala. Falta el yeso húmedo.
 - [ ] **Desconchones, manchas de humedad y hollín** (decals) en las alas selladas.
 - [ ] Revisar la **paleta**: saturación ≤ 12 % fuera, salvo ladrillo, farol y terciopelo; el suelo nunca más claro que el cielo.
 
 ## 3. Puertas
 
-- [ ] **Hojas interiores de verdad.** Hoy son tablas lisas de 5 cm en color plano. Buscar en Fab una puerta de época (cuarterones, pomo de latón) y cambiarla en `SM_Puerta_hoja_*`.
+- [ ] **Hojas interiores de verdad.** Hoy son tablas lisas de 5 cm. Buscar en Fab una puerta de época (cuarterones, pomo de latón) y cambiarla en `SM_Puerta_hoja_*`.
+- [x] **Puertas como nuevas** (6-XII, decisión del autor: el hotel está reparado). Interiores (`Puerta_cerrada`) y exteriores (`Puerta_pintura_nueva`, el verde de la carpintería) en pintura satinada lisa, sin desconchones; herrajes del portón en latón (`MI_Brass_dim`). Las ventanas siguen con la pintura desconchada. ❓ DECIDIR si también se reparan.
+- [x] **Puertas dobles sin hueco** (6-XII): en el modelo, las hojas del portón y del portón de carros dejaban 2 cm en el centro; la exportación lleva el canto de cada hoja hasta el eje.
 - [ ] **Picaportes y bocallaves.** El del cuarto del bebé (`G9`), **sin polvo**.
 - [ ] **Puertas clavadas** (101, 103, 104, `P7`, `P16`): que se vean los tablones clavados, no una caja.
 - [ ] **Número caído de la 104** y la sombra del 4 en la puerta.

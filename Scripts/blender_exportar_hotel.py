@@ -11,6 +11,8 @@ Uso (sin abrir Blender):
   Ejes del archivo de Blender: X este, Y norte, Z arriba, metros.
 · UV0 en metros por proyección en caja (uv_metros): el material usa UV con Tiling = 1 / metros por repetición.
   En el ladrillo, además, U sigue el muro y dobla las esquinas y las jambas sin cortar las hiladas (uv_ladrillo_continuo).
+· Interior por sala (SALA_MAT): paredes que miran a una sala → INT_Pared_*; suelos de trabajo de cada sala → INT_Suelo_*
+  (o losas/tierra); caras de abajo de los forjados → INT_Techo.
 · Las puertas salen aparte (exportar_puertas): una malla por hoja con el origen en la bisagra, y puertas.json.
 · No se exporta: los suelos de colores y las etiquetas de las plantas de trabajo, los Vecinos de referencia, la biblioteca oculta
   (plantillas de hojas), la niebla ni el terreno plano de Blender (el terreno es el Landscape).
@@ -53,13 +55,91 @@ CORTAR_PLANO = {"HOT_Camino_de_grava", "REA_Cesped_hierba_seca", "HOT_Faroles_hi
                 "HOT_Faroles_vidrio_apagado", "HOT_Explanada_de_grava", "HOT_Glorieta_de_carruajes"}
 
 
+# ── INTERIOR POR SALA ────────────────────────────────────────────────────────
+# Las caras de ladrillo que miran a una sala pasan al material de pared de esa sala; los suelos de trabajo de cada
+# sala (PB_Suelo_G1…, ocultos en el render de Blender) se exportan con el suelo que le toca; las caras de abajo
+# de los forjados son techo. Salas del plano v3 (geo_v3.json): x este, y SUR; aquí Blender X = x, Blender Y = 30,2 − y.
+import json as _json, re as _re
+G3 = _json.load(open(GEO_V3, encoding="utf-8"))
+P_, Y_, C_ = "INT_Pared_papel", "INT_Pared_yeso", "INT_Pared_clara"
+MA, BH, BS, PI, TI, LO = ("INT_Suelo_madera", "INT_Suelo_baldosa", "INT_Suelo_baldosa_sucia", "INT_Suelo_piedra",
+                          "INT_Suelo_tierra", "HOT_Losas_de_piedra")
+SALA_MAT = {   # sala: (paredes, suelo); None = se queda como está (ladrillo, o sin suelo propio)
+    "G2": (P_, MA), "G1": (P_, BH), "G10": (P_, MA), "G12": (P_, MA), "G13": (P_, MA), "G6": (P_, MA), "G7": (Y_, MA),
+    "G18": (Y_, BS), "G3": (P_, MA), "G21": (Y_, BS), "G5": (P_, MA), "G17": (Y_, BS), "G14": (Y_, BS), "G16": (Y_, MA),
+    "G15": (None, LO), "G20": (None, TI), "G4": (Y_, BS), "G8": (Y_, MA), "G9": (C_, MA), "G23": (Y_, MA), "G22": (Y_, MA),
+    "P10": (P_, MA), "P11": (P_, MA), "P5": (P_, MA), "P1": (P_, MA), "P3": (P_, MA), "P4": (P_, MA), "P2": (P_, MA),
+    "P6": (Y_, MA), "P8": (Y_, BS), "P7": (Y_, MA), "P9": (P_, MA), "P7b": (Y_, MA), "P13": (Y_, MA), "P15": (P_, MA),
+    "P16": (P_, MA), "P14": (P_, MA),
+    "S1": (None, PI), "S6": (None, PI), "S3": (None, TI), "S4": (None, PI), "S7": (None, PI), "S2": (None, TI), "S5": (None, PI),
+}
+COLOR_INT = {  # color lineal de partida (en Unreal pasa por la paleta y se tiñe la textura con él)
+    P_: (0.26, 0.22, 0.17), Y_: (0.40, 0.38, 0.34), C_: (0.62, 0.60, 0.55), "INT_Techo": (0.45, 0.43, 0.40),
+    MA: (0.11, 0.08, 0.055), BH: (0.16, 0.13, 0.10), BS: (0.20, 0.19, 0.17), PI: (0.10, 0.10, 0.095), TI: (0.05, 0.042, 0.035),
+}
+SUELO_SALA = _re.compile(r"^(PB|P1|SO)_Suelo_(\w+)$")
+MUROS_INT = {"PB_Muros", "P1_Muros"}
+FORJADOS = {"PB_Forjado", "P1_Forjado"}
+
+
+def mat_int(nombre):
+    m = bpy.data.materials.get(nombre)
+    if m is None:
+        m = bpy.data.materials.new(nombre)
+        m.diffuse_color = (*COLOR_INT[nombre], 1.0)
+    return m
+
+
+def sala_en(x, y, z):
+    nivel = "SO" if z < -0.2 else "PB" if z < 3.35 else "P1"
+    yp = 30.2 - y
+    for r in G3["SALAS"][nivel]:
+        if r[2] <= x <= r[3] and r[4] <= yp <= r[5]:
+            return r
+    return None
+
+
+def _material(me, nombre, cache):
+    if nombre not in cache:
+        me.materials.append(mat_int(nombre)); cache[nombre] = len(me.materials) - 1
+    return cache[nombre]
+
+
+def interiorizar_muros(me):
+    """Caras verticales de ladrillo que miran a una sala (a 6 cm de la cara) → pared de esa sala."""
+    lad = {i for i, m in enumerate(me.materials) if m and m.name == LADRILLO}
+    cache, n = {}, 0
+    for p in me.polygons:
+        if p.material_index not in lad or abs(p.normal.z) > 0.3:
+            continue
+        q = p.center + p.normal * 0.06
+        r = sala_en(q.x, q.y, q.z)
+        if r and SALA_MAT.get(r[0], (None,))[0]:
+            p.material_index = _material(me, SALA_MAT[r[0]][0], cache); n += 1
+    return n
+
+
+def techos(me):
+    cache, n = {}, 0
+    for p in me.polygons:
+        if p.normal.z < -0.7:
+            p.material_index = _material(me, "INT_Techo", cache); n += 1
+    return n
+
+
+INFORME_INT = []
+
+
 def objetos(spec):
     col, _, solo = spec.partition(":")
     c = bpy.data.collections[col]
     obs = [o for o in c.objects if o.type in ("MESH", "CURVE", "FONT")]    # sólo los suyos, no los de las subcolecciones
     if solo:
         obs = [o for o in obs if o.name == solo]
-    obs = [o for o in obs if not o.hide_render and o.type != "FONT" and o.name not in PUERTAS_OBJ]      # fuera lo oculto: etiquetas y suelos de colores de trabajo
+    def suelo_util(o):                    # suelo de trabajo de una sala con suelo propio (ver SALA_MAT)
+        m = SUELO_SALA.match(o.name)
+        return bool(m) and SALA_MAT.get(m.group(2), (None, None))[1] is not None
+    obs = [o for o in obs if (not o.hide_render or suelo_util(o)) and o.type != "FONT" and o.name not in PUERTAS_OBJ]      # fuera lo oculto: etiquetas (y los suelos de trabajo sin uso)
     obs = [o for o in obs if not any(s.material and s.material.name in NO_MATERIALES for s in o.material_slots)]
     def centro_y(o):
         ps = [o.matrix_world @ __import__("mathutils").Vector(v) for v in o.bound_box]
@@ -177,6 +257,17 @@ def juntar(nombre, obs):
         ev = o.evaluated_get(dg)
         me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=dg)
         me.transform(o.matrix_world)
+        ms = SUELO_SALA.match(o.name)
+        if ms:                                         # suelo de la sala con su material
+            nombre = SALA_MAT[ms.group(2)][1]
+            me.materials.clear(); me.materials.append(bpy.data.materials.get(nombre) or mat_int(nombre))
+            for p in me.polygons:
+                p.material_index = 0
+            INFORME_INT.append("%s→%s" % (ms.group(2), nombre))
+        elif o.name in MUROS_INT:
+            INFORME_INT.append("%s: %d caras de pared interior" % (o.name, interiorizar_muros(me)))
+        elif o.name in FORJADOS:
+            INFORME_INT.append("%s: %d caras de techo" % (o.name, techos(me)))
         if o.name in MOVER:
             me.transform(__import__("mathutils").Matrix.Translation(MOVER[o.name]))
         elif o.name in CORTAR_PLANO:
@@ -306,6 +397,9 @@ def exportar_puertas():
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(xc, 0, 0),
                                plane_no=(1, 0, 0), clear_inner=(lado > 0), clear_outer=(lado < 0))
         out = bpy.data.meshes.new(me.name + ("_izq" if lado < 0 else "_der")); bm.to_mesh(out); bm.free()
+        for v in out.vertices:                 # en el modelo las hojas dejan 2 cm en el centro: el canto va hasta el eje
+            if (lado < 0 and v.co.x > xc - 0.015) or (lado > 0 and v.co.x < xc + 0.015):
+                v.co.x = xc
         for m in me.materials:
             out.materials.append(m)
         return out
@@ -345,6 +439,8 @@ exportar_puertas()
 # Colores de los materiales de Blender (para teñir las instancias hasta que lleguen las texturas de Fab)
 def color_material(m):
     import statistics
+    if m.name in COLOR_INT:
+        return list(COLOR_INT[m.name]), 0.8, 0.0
     if not m.use_nodes:
         return list(m.diffuse_color[:3]), 0.8, 0.0
     bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
@@ -386,4 +482,5 @@ json.dump(colores, open(os.path.join(SALIDA, "materiales.json"), "w", encoding="
 
 for l in informe:
     print("EXPORT", l)
+print("EXPORT interior:", " · ".join(INFORME_INT))
 print("EXPORT carpeta", SALIDA)
