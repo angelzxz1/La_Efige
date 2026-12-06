@@ -4,6 +4,12 @@
 Uso (sin abrir Blender):
   blender -b "05 Arte/3D/grand_hotel_heinrich_v3_realismo.blend" --python blender_exportar_hotel.py -- <carpeta_salida>
 
+· POR PIEZAS (exportar_piezas, grupos de MODULAR: estructura, fachada, cubierta, porche, torre, escalinata, tablones):
+  cada objeto —o familia de objetos que forman una cosa, ver FAMILIAS— se parte en piezas (lo que se toca, o está a
+  menos de CERCA: una esquina de sillares, una ventana con su recerco…). Las piezas iguales, aunque estén giradas 90°
+  o en espejo, comparten una malla (Piezas/<Grupo>/SM_Hotel_*.fbx, origen abajo en el centro) y piezas.json dice dónde
+  va cada copia. Antes, separar_coplanares() adelanta 4 mm el detalle que coincide con el muro (sin parpadeo).
+· El resto (hiedra, jardín, setos, verja, faroles, realismo): una malla por grupo, como antes.
 · Una malla por grupo (colección): se juntan sus objetos con los modificadores aplicados y conservan los
   huecos de material con el nombre de Blender (HOT_Ladrillo_rojo_bandas_crema, HOT_Pizarra…). En Unreal,
   cada hueco recibe una instancia de M_Oakhaven_Superficie.
@@ -287,8 +293,328 @@ def juntar(nombre, obs):
     return final
 
 
+# ── PIEZAS (LEGO) ────────────────────────────────────────────────────────────
+# En vez de una malla por grupo, los grupos de MODULAR salen por piezas: cada objeto de Blender (o cada FAMILIA de
+# objetos que forman una cosa, p. ej. carpintería + vidrio + recerco = ventana) se parte en las piezas que se tocan
+# (las piedras de una esquina juntas, cada ventana entera…). Las piezas iguales —aunque estén giradas 90° o en espejo—
+# comparten UNA malla: se exporta una vez (Piezas/<Grupo>/SM_Hotel_….fbx, origen abajo en el centro) y piezas.json dice
+# dónde va cada copia (pos en m del marco del hotel, giro en grados alrededor de Z, espejo en X). importar_hotel.py las
+# coloca como actores sueltos en Oakhaven/Hotel/<Grupo>/<familia>.
+# Antes de partir, separar_coplanares() quita el parpadeo (z-fighting): donde dos caras visibles de objetos distintos
+# están en el mismo plano, la del detalle (recerco, carpintería, chimenea…) se adelanta 4 mm sobre la del muro.
+import re as _re2, json as _json2, numpy as _np, mathutils as _mu
+from mathutils.kdtree import KDTree as _KD
+MODULAR = {"SM_Hotel_Estructura": "Estructura", "SM_Hotel_Fachada": "Fachada", "SM_Hotel_Cubierta": "Cubierta",
+           "SM_Hotel_Porche": "Porche", "SM_Hotel_Torre": "Torre", "SM_Hotel_Escalinata": "Escalinata",
+           "SM_Hotel_Alas_tablones": "Alas_tablones"}
+FAMILIAS = [   # (expresión sobre el nombre del objeto, familia). Lo que no encaja: su propio nombre (sin .001…)
+    (r"^HOT_(Carpinteria_verde|Vidrios|Recercos_de_piedra|Balcones_franceses)$", "Ventana"),
+    (r"^HOT_Arcos_", "Arco"),
+    (r"^HOT_Mirador_(G2|G12)_", r"Mirador_\1"),
+    (r"^HOT_(Buhardilla_muros|Buhardilla_tejado|Pinaculos_buhardillas)", "Buhardilla"),
+    (r"^HOT_Rotulo_", "Rotulo"),
+    (r"^HOT_Reloj_(\w)_", r"Reloj_\1"),
+    (r"^HOT_Porche_dovelas_", "Porche_arco"),
+    (r"^HOT_Balcon_106_", "Balcon_106"),
+    (r"^HOT_Farol_porche_", "Farol_porche"),
+]
+ESTRUCTURA = _re2.compile(r"^(PB|P1|SO)_(Muros|Forjado|Solera)$")
+SEPARACION = 0.004            # m que se adelanta el detalle sobre el muro
+TOQUE = 0.003                 # m: dos partes cuya caja se toca (o se cruza) van en la misma pieza
+TOL = 0.003                   # m: tolerancia al comparar piezas
+# Familias cuyas partes no se tocan pero son una sola cosa: se juntan si están a menos de esta distancia (m).
+# (Las piedras de una esquina van separadas por la junta; las letras flotan delante de la placa.)
+CERCA = {"HOT_Esquinales": 0.30, "HOT_Torre_cornisa_y_esquinales": 0.30, "Rotulo": 0.05, "HOT_Ventanas_tapiadas_tablones": 0.05}
+
+
+def familia(nombre):
+    for exp, fam in FAMILIAS:
+        m = _re2.match(exp, nombre)
+        if m:
+            return m.expand(fam)
+    return _re2.sub(r"\.\d+$", "", nombre)
+
+
+def malla_mundo(o, dg):
+    """La malla del objeto con modificadores, en coordenadas del hotel (m, origen en el porche), con los materiales
+    de sala, techos, ladrillo interior, movida/cortada igual que en juntar()."""
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    me.transform(o.matrix_world)
+    ms = SUELO_SALA.match(o.name)
+    if ms:
+        suelo = SALA_MAT[ms.group(2)][1]
+        me.materials.clear(); me.materials.append(bpy.data.materials.get(suelo) or mat_int(suelo))
+        for p in me.polygons:
+            p.material_index = 0
+    elif o.name in MUROS_INT:
+        INFORME_INT.append("%s: %d caras de pared interior" % (o.name, interiorizar_muros(me)))
+    elif o.name in FORJADOS:
+        INFORME_INT.append("%s: %d caras de techo" % (o.name, techos(me)))
+    if o.name in MOVER:
+        me.transform(_mu.Matrix.Translation(MOVER[o.name]))
+    elif o.name in CORTAR_PLANO:
+        cortar_sur(me)
+    me.transform(_mu.Matrix.Translation([-v for v in ORIGEN]))
+    return me
+
+
+def _ejes(n):
+    u = _np.cross(n, [0, 0, 1]) if abs(n[2]) < 0.9 else _np.cross(n, [1, 0, 0]); u = u / _np.linalg.norm(u)
+    return u, _np.cross(n, u)
+
+
+def _dentro(p, tris):
+    for a, b, c in tris:
+        d1 = (p[0]-b[0])*(a[1]-b[1])-(a[0]-b[0])*(p[1]-b[1]); d2 = (p[0]-c[0])*(b[1]-c[1])-(b[0]-c[0])*(p[1]-c[1])
+        d3 = (p[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(p[1]-a[1])
+        if not ((d1 < -1e-9 or d2 < -1e-9 or d3 < -1e-9) and (d1 > 1e-9 or d2 > 1e-9 or d3 > 1e-9)):
+            return True
+    return False
+
+
+def _prioridad(nombre):
+    """Quién queda delante cuando dos caras coinciden: muros y forjados detrás; luego el vidrio (el marco va
+    siempre por delante del cristal); luego todo lo demás."""
+    return 0 if ESTRUCTURA.match(nombre) else 1 if "Vidrio" in nombre or "vidrio" in nombre else 2
+
+
+def separar_coplanares(mallas):
+    """mallas: {nombre de objeto: malla}. Devuelve [(quién se adelanta, sobre quién, m², punto)]."""
+    import collections
+    caras = []
+    for nom, me in mallas.items():
+        for p in me.polygons:
+            if p.area < 1e-5 or p.normal.z < -0.5:          # las de abajo apoyan en algo: no se ven
+                continue
+            n = _np.array(p.normal[:]); pts = _np.array([me.vertices[i].co[:] for i in p.vertices])
+            caras.append((nom, p.index, n, float(n @ pts[0]), pts, p.area))
+    cub = collections.defaultdict(list)
+    for i, c in enumerate(caras):
+        cub[(tuple(_np.round(c[2], 2)), round(c[3] / 0.004))].append(i)
+    mover = {}                                              # (objeto, cara) → desplazamiento a lo largo de la normal
+    hechos = collections.defaultdict(float)
+    for (k, dk), idx in cub.items():
+        cand = idx + cub.get((k, dk + 1), [])
+        if len({caras[i][0] for i in cand}) < 2:
+            continue
+        n = _np.array(k, dtype=float); n /= _np.linalg.norm(n); u, v = _ejes(n)
+        T = {i: [(q[0], q[j], q[j + 1]) for q in [_np.c_[caras[i][4] @ u, caras[i][4] @ v]] for j in range(1, len(q) - 1)] for i in cand}
+        for a in range(len(cand)):
+            for b in range(a + 1, len(cand)):
+                A, B = caras[cand[a]], caras[cand[b]]
+                if A[0] == B[0]:
+                    continue
+                pa = _np.c_[A[4] @ u, A[4] @ v]; pb = _np.c_[B[4] @ u, B[4] @ v]
+                x0 = max(pa[:, 0].min(), pb[:, 0].min()); x1 = min(pa[:, 0].max(), pb[:, 0].max())
+                y0 = max(pa[:, 1].min(), pb[:, 1].min()); y1 = min(pa[:, 1].max(), pb[:, 1].max())
+                if x1 - x0 < 0.005 or y1 - y0 < 0.005:
+                    continue
+                paso = max(0.004, min(0.05, (x1 - x0) / 4, (y1 - y0) / 4))
+                dentro = sum(1 for x in _np.arange(x0 + paso / 2, x1, paso) for y in _np.arange(y0 + paso / 2, y1, paso)
+                             if _dentro((x, y), T[cand[a]]) and _dentro((x, y), T[cand[b]]))
+                if not dentro:
+                    continue
+                pa_, pb_ = _prioridad(A[0]), _prioridad(B[0])
+                if pa_ != pb_:
+                    M, F = (A, B) if pa_ > pb_ else (B, A)          # se adelanta el de más prioridad
+                else:
+                    M, F = (A, B) if A[5] <= B[5] else (B, A)      # a igualdad, la cara pequeña (el detalle)
+                d = (F[3] + SEPARACION) - M[3]
+                if d > 0:
+                    mover[(M[0], M[1])] = max(mover.get((M[0], M[1]), 0.0), d)
+                hechos[(M[0], F[0])] += dentro * paso * paso
+    for (nom, ci), d in mover.items():
+        me = mallas[nom]; p = me.polygons[ci]; nv = p.normal.copy()
+        for vi in p.vertices:
+            me.vertices[vi].co += nv * d
+    for me in mallas.values():
+        me.update()
+    return sorted(hechos.items(), key=lambda x: -x[1])
+
+
+def _partir(datos, toque=None):
+    """datos: [(nombre_objeto, malla)] de una familia → lista de piezas {v, f, m, mats, objetos}."""
+    V, F, M, mats, origen = [], [], [], [], []
+    for nom, me in datos:
+        base = len(V); V.extend(v.co[:] for v in me.vertices)
+        remap = []
+        for s in me.materials:
+            n = s.name if s else "Sin_material"
+            if n not in mats:
+                mats.append(n)
+            remap.append(mats.index(n))
+        for p in me.polygons:
+            F.append(tuple(base + i for i in p.vertices)); M.append(remap[p.material_index] if remap else 0); origen.append(nom)
+    V = _np.array(V) if V else _np.zeros((0, 3))
+    padre = list(range(len(V)))
+    def raiz(i):
+        while padre[i] != i:
+            padre[i] = padre[padre[i]]; i = padre[i]
+        return i
+    for f in F:
+        r0 = raiz(f[0])
+        for i in f[1:]:
+            ri = raiz(i)
+            if ri != r0:
+                padre[ri] = r0
+    comp = {}
+    for fi, f in enumerate(F):
+        comp.setdefault(raiz(f[0]), []).append(fi)
+    partes = list(comp.values())
+    cajas = []
+    for caras in partes:
+        vs = _np.array(sorted({i for fi in caras for i in F[fi]}))
+        cajas.append((V[vs].min(0), V[vs].max(0)))
+    # partes cuyas cajas se tocan → misma pieza
+    toque = TOQUE if toque is None else toque
+    pp = list(range(len(partes)))
+    def rp(i):
+        while pp[i] != i:
+            pp[i] = pp[pp[i]]; i = pp[i]
+        return i
+    orden = sorted(range(len(partes)), key=lambda i: cajas[i][0][0])
+    for a_i, a in enumerate(orden):
+        for b in orden[a_i + 1:]:
+            if cajas[b][0][0] > cajas[a][1][0] + toque:
+                break
+            if _np.all(cajas[a][0] <= cajas[b][1] + toque) and _np.all(cajas[b][0] <= cajas[a][1] + toque):
+                ra, rb = rp(a), rp(b)
+                if ra != rb:
+                    pp[rb] = ra
+    grupos = {}
+    for i in range(len(partes)):
+        grupos.setdefault(rp(i), []).extend(partes[i])
+    piezas = []
+    for caras in grupos.values():
+        vs = sorted({i for fi in caras for i in F[fi]}); idx = {v: k for k, v in enumerate(vs)}
+        usados = sorted({M[fi] for fi in caras}); mi = {m: k for k, m in enumerate(usados)}
+        piezas.append(dict(v=V[vs], f=[tuple(idx[i] for i in F[fi]) for fi in caras], m=[mi[M[fi]] for fi in caras],
+                           mats=[mats[m] for m in usados], objetos=sorted({origen[fi] for fi in caras})))
+    return piezas
+
+
+def _clave(p):
+    c = p["v"]; lo, hi = c.min(0), c.max(0); d = hi - lo
+    mats = tuple(sorted(p["mats"][m] for m in p["m"]))
+    return (len(c), len(p["f"]), round(d[2], 2), tuple(sorted((round(d[0], 2), round(d[1], 2)))), hash(mats))
+
+
+def _pivote(v):
+    lo, hi = v.min(0), v.max(0)
+    return _np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+
+
+def _centros(p, loc):
+    return [(loc[list(f)].mean(0), p["mats"][m]) for f, m in zip(p["f"], p["m"])]
+
+
+def _encaja(can, inst):
+    """¿inst = giro(k·90°)·espejo(can)? Devuelve (grados, espejo) o None."""
+    lc = can["v"] - _pivote(can["v"]); li = inst["v"] - _pivote(inst["v"])
+    kd = _KD(len(li))
+    for i, c in enumerate(li):
+        kd.insert(c, i)
+    kd.balance()
+    ci = _centros(inst, li); kdf = _KD(len(ci))
+    for i, (c, _) in enumerate(ci):
+        kdf.insert(c, i)
+    kdf.balance()
+    cc = _centros(can, lc)
+    for espejo in (False, True):
+        for k in range(4):
+            a = k * _np.pi / 2; R = _np.array([[_np.cos(a), -_np.sin(a), 0], [_np.sin(a), _np.cos(a), 0], [0, 0, 1]])
+            S = _np.diag([-1.0, 1, 1]) if espejo else _np.eye(3)
+            X = (R @ S @ lc.T).T
+            if any(kd.find(x)[2] > TOL for x in X):
+                continue
+            ok = True
+            for c, mat in cc:                           # (puede haber caras con el mismo centro: vale cualquiera)
+                if not any(ci[j][1] == mat for _, j, _ in kdf.find_range(R @ S @ c, TOL)):
+                    ok = False; break
+            if ok:
+                return k * 90.0, espejo
+    return None
+
+
+def exportar_piezas(salida_piezas):
+    import shutil
+    dg = bpy.context.evaluated_depsgraph_get()
+    if os.path.isdir(salida_piezas):
+        shutil.rmtree(salida_piezas)
+    mallas, grupo_de = {}, {}
+    for nombre, grupo in MODULAR.items():
+        for s in GRUPOS[nombre]:
+            for o in objetos(s):
+                mallas[o.name] = malla_mundo(o, dg); grupo_de[o.name] = grupo
+    solapes = separar_coplanares(mallas)
+    # familias → piezas
+    fams = {}
+    for nom, me in mallas.items():
+        fams.setdefault((grupo_de[nom], familia(nom)), []).append((nom, me))
+    unicas, copias = [], []          # unicas: [dict(pieza, grupo, familia, nombre)]; copias: entradas de piezas.json
+    por_clave = {}
+    for (grupo, fam), datos in sorted(fams.items()):
+        for p in sorted(_partir(datos, CERCA.get(fam)), key=lambda p: tuple(_np.round(_pivote(p["v"]), 2))):
+            k = _clave(p); hallada = None
+            for u in por_clave.get(k, []):
+                r = _encaja(u["pieza"], p)
+                if r is not None:
+                    hallada = (u, r); break
+            if hallada is None:
+                u = dict(pieza=p, grupo=grupo, familia=fam, n=0); unicas.append(u); por_clave.setdefault(k, []).append(u)
+                hallada = (u, (0.0, False))
+            u, (giro, espejo) = hallada; u["n"] += 1
+            lo, hi = p["v"].min(0), p["v"].max(0)
+            copias.append(dict(u=u, pos=[round(float(x), 4) for x in _pivote(p["v"])], giro=giro, espejo=espejo,
+                               caja=[[round(float(x), 3) for x in lo], [round(float(x), 3) for x in hi]], objetos=p["objetos"]))
+    # nombres: SM_Hotel_<familia>[_NN] (sin el prefijo HOT_/EXT_/CUB_)
+    cuenta = {}
+    for u in unicas:
+        cuenta[(u["grupo"], u["familia"])] = cuenta.get((u["grupo"], u["familia"]), 0) + 1
+    vistos = {}
+    for u in unicas:
+        base = "SM_Hotel_" + _re2.sub(r"^(HOT|EXT|CUB)_", "", u["familia"])
+        if cuenta[(u["grupo"], u["familia"])] > 1:
+            vistos[base] = vistos.get(base, 0) + 1; base += "_%02d" % vistos[base]
+        u["nombre"] = base
+    # exportar cada malla única: UV en metros sobre su posición real (la primera copia), luego al origen
+    for u in unicas:
+        p = u["pieza"]; me = bpy.data.meshes.new(u["nombre"])
+        me.from_pydata([tuple(x) for x in p["v"]], [], p["f"])
+        for nm in p["mats"]:
+            me.materials.append(bpy.data.materials.get(nm) or mat_int(nm))
+        me.polygons.foreach_set("material_index", p["m"])
+        me.update()
+        uv_metros(me); u["ladrillo"] = uv_ladrillo_continuo(me)
+        me.transform(_mu.Matrix.Translation([-x for x in _pivote(p["v"])]))
+        ob = bpy.data.objects.new(u["nombre"], me); bpy.context.scene.collection.objects.link(ob)
+        carpeta = os.path.join(salida_piezas, u["grupo"]); os.makedirs(carpeta, exist_ok=True)
+        bpy.ops.object.select_all(action="DESELECT"); ob.select_set(True); bpy.context.view_layer.objects.active = ob
+        bpy.ops.export_scene.fbx(filepath=os.path.join(carpeta, u["nombre"] + ".fbx"), use_selection=True, apply_unit_scale=True,
+                                 apply_scale_options="FBX_SCALE_UNITS", object_types={"MESH"}, mesh_smooth_type="FACE",
+                                 add_leaf_bones=False, bake_anim=False, axis_forward="-Z", axis_up="Y")
+        bpy.data.objects.remove(ob, do_unlink=True)
+    for me in mallas.values():
+        bpy.data.meshes.remove(me)
+    salida = dict(sustituye=sorted(MODULAR), mallas=[dict(nombre=u["nombre"], grupo=u["grupo"], familia=u["familia"], copias=u["n"])
+                                                     for u in unicas],
+                  copias=[dict(malla=c["u"]["nombre"], grupo=c["u"]["grupo"], familia=c["u"]["familia"], pos=c["pos"],
+                               giro=c["giro"], espejo=c["espejo"], caja=c["caja"], objetos=c["objetos"]) for c in copias],
+                  solapes=[dict(adelanta=a, sobre=b, m2=round(m2, 3)) for (a, b), m2 in solapes])
+    _json2.dump(salida, open(os.path.join(SALIDA, "piezas.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    por_grupo = {}
+    for c in copias:
+        g = por_grupo.setdefault(c["u"]["grupo"], [0, set()]); g[0] += 1; g[1].add(c["u"]["nombre"])
+    for g, (n, s) in sorted(por_grupo.items()):
+        informe.append("Piezas %s: %d piezas, %d mallas distintas" % (g, n, len(s)))
+    informe.append("Piezas: %d piezas, %d mallas · solapes corregidos: %s" % (len(copias), len(unicas),
+                   ", ".join("%s sobre %s (%.2f m²)" % (a, b, m) for (a, b), m in solapes[:12])))
+
+
 informe = []
 for nombre, specs in GRUPOS.items():
+    if nombre in MODULAR:                      # éstos salen por piezas (exportar_piezas)
+        continue
     obs = [o for s in specs for o in objetos(s)]
     if not obs:
         informe.append("%s: VACÍO" % nombre); continue
@@ -306,6 +632,11 @@ for nombre, specs in GRUPOS.items():
     informe.append("%s: %d objetos (%d con UV propias, sustituidas), %d triángulos, materiales %s%s" % (nombre, len(obs), con_uv, n_tri, mats,
                    " · ladrillo continuo: " + lad if lad else ""))
     bpy.data.objects.remove(final, do_unlink=True)
+
+exportar_piezas(os.path.join(SALIDA, "Piezas"))
+for _n in MODULAR:                              # las mallas de grupo de antes ya no se usan
+    if os.path.exists(os.path.join(SALIDA, _n + ".fbx")):
+        os.remove(os.path.join(SALIDA, _n + ".fbx"))
 
 # ── PUERTAS ──────────────────────────────────────────────────────────────────
 # Cada hoja es una malla con el origen en la bisagra (abajo, en el centro del grueso) y la hoja a lo largo de +X.

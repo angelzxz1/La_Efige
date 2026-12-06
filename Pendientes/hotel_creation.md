@@ -10,6 +10,11 @@
 ---
 
 ## 0. Hecho hasta ahora
+- [x] **Hotel por piezas, como un lego** (6-XII). La estructura, la fachada, la cubierta, el porche, la torre, la escalinata y los tablones salen por piezas: 394 actores sueltos en `Oakhaven/Hotel/<Grupo>/<familia>`, con 170 mallas (`/Game/Efige/Hotel/Piezas/`); las piezas iguales comparten malla, giradas o en espejo (6 esquinas de sillares con 2 mallas; 106 ventanas con 19; 44 arcos con 5). Para cambiar todas las copias de una pieza, se cambia su malla; para una sola, se le pone otra al actor.
+- [x] **Parpadeo entre fachada y estructura** (6-XII). Las caras de objetos distintos que coincidían en el mismo plano (las jambas de piedra del portón con las de ladrillo, las buhardillas con su carpintería, las chimeneas con los muros…) se separan 4 mm al exportar (`separar_coplanares`); el marco siempre queda delante del vidrio.
+- [ ] **Muros por tramos.** Los muros de cada planta (`PB_Muros`, `P1_Muros`, `SO_Muros`) siguen siendo una pieza cada uno, porque en Blender son un solo sólido. Partirlos en tramos (entre esquinas y vanos) corta el ladrillo continuo; decidir si compensa.
+- [ ] **Rendimiento con 394 actores.** Con Nanite no debería notarse; si hiciera falta, las piezas repetidas pueden pasar a instancias (ISM) o a un HLOD sin perder la edición por piezas.
+
 
 - [x] Modelo de Blender (plano v3) exportado en 13 mallas e importado con Nanite en `/Game/Efige/Hotel/Mallas` (`importar_hotel.py`). — 5-XII
 - [x] Colocado sobre la terraza de +13,5 (planta baja a +15; fachada en y 232). — 5-XII

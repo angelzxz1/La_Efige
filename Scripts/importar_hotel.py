@@ -7,6 +7,8 @@ Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, c
                        py ".../Scripts/importar_hotel.py" colores    (vuelve a teñir las instancias con materiales.json)
                        py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB;
                                                                       antes, importar_fab_cache.py si vienen de la caché)
+La estructura, la fachada, la cubierta, el porche, la torre, la escalinata y los tablones llegan POR PIEZAS
+(piezas.json; ver colocar_piezas): un actor por pieza, las piezas iguales comparten malla.
 Las puertas no van aquí: salen aparte de Blender y las coloca puertas_hotel.py (BP_Puerta_Hotel).
 
 · Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender, con UV0 en metros (precisión completa).
@@ -193,8 +195,8 @@ def instancias(colores, recolorear=False):
     unreal.log("Oakhaven · hotel: %d instancias de material nuevas" % nuevas)
 
 
-def preparar_malla(nombre):
-    ruta = "%s/%s" % (MALLAS, nombre)
+def preparar_malla(nombre, ruta=None, colision=True):
+    ruta = ruta or "%s/%s" % (MALLAS, nombre)
     sm = unreal.load_asset(ruta)
     faltan = []
     for i, m in enumerate(sm.get_editor_property("static_materials")):
@@ -205,7 +207,7 @@ def preparar_malla(nombre):
         else:
             faltan.append(slot)
     bs = sm.get_editor_property("body_setup")
-    if bs and nombre not in SIN_COLISION:
+    if bs and nombre not in SIN_COLISION and colision:
         bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     EAL.save_asset(ruta, only_if_is_dirty=False)
     if faltan:
@@ -228,13 +230,96 @@ def colocar(nombres):
         c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
         if n in SIN_COLISION:
             c.set_collision_profile_name("NoCollision")
-    est = [a for a in EAS.get_all_level_actors() if a.get_actor_label() == "Hotel_Estructura"]
-    if est:
-        o, e = est[0].get_actor_bounds(False)
-        unreal.log("Oakhaven · hotel: Estructura norte %.1f…%.1f m · este %.1f…%.1f m · z %.1f…%.1f m (esperado norte 232…262,2 · este −9,8…24,2)"
-                   % ((o.x - e.x) / 100, (o.x + e.x) / 100, (o.y - e.y) / 100, (o.y + e.y) / 100, (o.z - e.z) / 100, (o.z + e.z) / 100))
-    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
     unreal.log("Oakhaven · hotel: colocados %d actores en %s" % (len(nombres), CARPETA))
+
+
+# ── PIEZAS (lego) ────────────────────────────────────────────────────────────
+# La estructura, la fachada, la cubierta, el porche, la torre, la escalinata y los tablones de las alas llegan por
+# piezas (blender_exportar_hotel.exportar_piezas): una malla por pieza distinta en Fuentes_3D/Hotel/Piezas/<Grupo>/, y
+# piezas.json con cada copia (pos en m del marco del hotel: x este desde el porche, y norte desde la fachada, z desde
+# la planta baja; giro en grados alrededor de Z en Blender; espejo en X). Cada copia es un actor suelto en
+# Oakhaven/Hotel/<Grupo>/<familia>: se puede mover, girar, escalar o cambiar de malla sin tocar las demás.
+PIEZAS = "/Game/Efige/Hotel/Piezas"
+SIN_COLISION_GRUPOS = {"Alas_tablones"}
+
+
+def leer_piezas():
+    ruta = os.path.join(FUENTES, "piezas.json")
+    return json.load(open(ruta, encoding="utf-8")) if os.path.exists(ruta) else None
+
+
+def importar_piezas(d):
+    tareas = []
+    for m in d["mallas"]:
+        f = os.path.join(FUENTES, "Piezas", m["grupo"], m["nombre"] + ".fbx")
+        ui = unreal.FbxImportUI()
+        ui.set_editor_property("import_mesh", True); ui.set_editor_property("import_as_skeletal", False)
+        ui.set_editor_property("import_materials", False); ui.set_editor_property("import_textures", False)
+        ui.set_editor_property("import_animations", False)
+        ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_STATIC_MESH)
+        sm = ui.get_editor_property("static_mesh_import_data")
+        sm.set_editor_property("combine_meshes", True); sm.set_editor_property("auto_generate_collision", False)
+        sm.set_editor_property("generate_lightmap_u_vs", False); sm.set_editor_property("build_nanite", True)
+        t = unreal.AssetImportTask()
+        t.filename = f; t.destination_path = "%s/%s" % (PIEZAS, m["grupo"]); t.destination_name = m["nombre"]
+        t.replace_existing = True; t.automated = True; t.save = True; t.options = ui
+        tareas.append(t)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tareas)
+    hechas = 0
+    for m in d["mallas"]:
+        ruta = "%s/%s/%s" % (PIEZAS, m["grupo"], m["nombre"])
+        if EAL.does_asset_exist(ruta):
+            hechas += 1; uv_precision_completa(ruta)
+            preparar_malla(m["nombre"], ruta, colision=m["grupo"] not in SIN_COLISION_GRUPOS)
+        else:
+            unreal.log_error("Oakhaven · hotel: no se importó %s" % ruta)
+    for ruta in EAL.list_assets(PIEZAS, recursive=True, include_folder=False):
+        if unreal.load_asset(ruta).get_class().get_name() in ("Material", "MaterialInstanceConstant"):
+            EAL.delete_asset(ruta)
+    # las mallas de grupo a las que sustituyen las piezas
+    for n in d["sustituye"]:
+        if EAL.does_asset_exist("%s/%s" % (MALLAS, n)):
+            EAL.delete_asset("%s/%s" % (MALLAS, n))
+    unreal.log("Oakhaven · hotel: %d de %d mallas de piezas importadas" % (hechas, len(d["mallas"])))
+
+
+def colocar_piezas(d):
+    """Marco del hotel → mundo: norte = FACHADA_Y + y, este = x, z = SUELO_Z + z. La malla llega de Blender con la Y
+    invertida; con el actor a yaw 90 queda bien orientada. Una pieza girada θ en Blender va a yaw 90 − θ."""
+    base = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
+    cuenta, peor = {}, []
+    for c in d["copias"]:
+        ruta = "%s/%s/%s" % (PIEZAS, c["grupo"], c["malla"])
+        sm = unreal.load_asset(ruta)
+        if sm is None:
+            unreal.log_error("Oakhaven · hotel: falta %s" % ruta); continue
+        x, y, z = c["pos"]
+        loc = base + unreal.Vector(y * 100, x * 100, z * 100)
+        a = EAS.spawn_actor_from_object(sm, loc, unreal.Rotator(0, 0, YAW - c["giro"]))
+        if c["espejo"]:
+            a.set_actor_scale3d(unreal.Vector(-1, 1, 1))
+        n = c["malla"].replace("SM_Hotel_", ""); cuenta[n] = cuenta.get(n, 0) + 1
+        a.set_actor_label("%s_%02d" % (n, cuenta[n]))
+        a.set_folder_path("%s/%s/%s" % (CARPETA, c["grupo"], _familia_carpeta(c["familia"])))
+        a.set_editor_property("tags", [unreal.Name(ETIQUETA), unreal.Name("OakhavenPieza")])
+        comp = a.get_component_by_class(unreal.StaticMeshComponent)
+        comp.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+        if c["grupo"] in SIN_COLISION_GRUPOS:
+            comp.set_collision_profile_name("NoCollision")
+        # comprobación: la caja del actor tiene que coincidir con la de la pieza en Blender
+        o, e = a.get_actor_bounds(False)
+        (x0, y0, z0), (x1, y1, z1) = c["caja"]
+        esperado = [(FACHADA_Y + y0) * 100, (FACHADA_Y + y1) * 100, x0 * 100, x1 * 100, (SUELO_Z + z0) * 100, (SUELO_Z + z1) * 100]
+        real = [o.x - e.x, o.x + e.x, o.y - e.y, o.y + e.y, o.z - e.z, o.z + e.z]
+        peor.append((max(abs(p - q) for p, q in zip(esperado, real)), a.get_actor_label()))
+    peor.sort(reverse=True)
+    unreal.log("Oakhaven · hotel: colocadas %d piezas; desvío máximo de las cajas %.1f cm (%s)"
+               % (len(d["copias"]), peor[0][0] if peor else 0, ", ".join("%s %.1f" % (l, v) for v, l in peor[:5])))
+
+
+def _familia_carpeta(f):
+    import re
+    return re.sub(r"^(HOT|EXT|CUB)_", "", f)
 
 
 # Latón: MI_Brass_dim de RealMaterials (procedural, tres capas; no es Megascans ni va por el maestro de Oakhaven).
@@ -343,6 +428,7 @@ if modo == "colores":
     planos()
     unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
     raise SystemExit
+piezas = leer_piezas()
 if modo == "colocar":
     nombres = [f[:-4] for f in sorted(os.listdir(FUENTES)) if f.endswith(".fbx") and not f.startswith("SM_Puerta_")]
 else:
@@ -351,4 +437,9 @@ else:
     laton()
     planos()
     nombres = importar_mallas()
+    if piezas:
+        importar_piezas(piezas)
 colocar(nombres)
+if piezas:
+    colocar_piezas(piezas)
+unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
