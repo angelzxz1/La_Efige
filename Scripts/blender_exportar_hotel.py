@@ -139,7 +139,7 @@ def objetos(spec):
     def suelo_util(o):                    # suelo de trabajo de una sala con suelo propio (ver SALA_MAT)
         m = SUELO_SALA.match(o.name)
         return bool(m) and SALA_MAT.get(m.group(2), (None, None))[1] is not None
-    obs = [o for o in obs if (not o.hide_render or suelo_util(o)) and o.type != "FONT" and o.name not in PUERTAS_OBJ]      # fuera lo oculto: etiquetas (y los suelos de trabajo sin uso)
+    obs = [o for o in obs if (not o.hide_render or suelo_util(o)) and o.name not in PUERTAS_OBJ]      # fuera lo oculto: etiquetas (los textos visibles, como el rótulo, salen como malla) (y los suelos de trabajo sin uso)
     obs = [o for o in obs if not any(s.material and s.material.name in NO_MATERIALES for s in o.material_slots)]
     def centro_y(o):
         ps = [o.matrix_world @ __import__("mathutils").Vector(v) for v in o.bound_box]
@@ -259,11 +259,11 @@ def juntar(nombre, obs):
         me.transform(o.matrix_world)
         ms = SUELO_SALA.match(o.name)
         if ms:                                         # suelo de la sala con su material
-            nombre = SALA_MAT[ms.group(2)][1]
-            me.materials.clear(); me.materials.append(bpy.data.materials.get(nombre) or mat_int(nombre))
+            suelo = SALA_MAT[ms.group(2)][1]
+            me.materials.clear(); me.materials.append(bpy.data.materials.get(suelo) or mat_int(suelo))
             for p in me.polygons:
                 p.material_index = 0
-            INFORME_INT.append("%s→%s" % (ms.group(2), nombre))
+            INFORME_INT.append("%s→%s" % (ms.group(2), suelo))
         elif o.name in MUROS_INT:
             INFORME_INT.append("%s: %d caras de pared interior" % (o.name, interiorizar_muros(me)))
         elif o.name in FORJADOS:
