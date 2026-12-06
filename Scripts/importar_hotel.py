@@ -75,7 +75,6 @@ for _n, _f in {
     "HOT_Granito_pulido":        dict(base=_GRANITO, lum=0.144, tamano=1.0, desaturacion=1.0, rugosidad=0.45, normal=0.3),
     "HOT_Losas_de_piedra":       dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0, humedad=0.3),
     "HOT_Hierro_forjado":        dict(base=_HIERRO, lum=0.067, tamano=1.0, desaturacion=0.9),
-    "HOT_Pintura_verde_oscuro":  dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
     "Enjalbegada":               dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
     "HOT_Grava":                 dict(base=_GRAVA, lum=0.178, tamano=2.0, desaturacion=1.0),
     "HOT_Tablones_viejos":       dict(base=_TABLONES, lum=0.104, tamano=4.0, proporcion=2.0, desaturacion=0.9),
@@ -243,10 +242,11 @@ def colocar(nombres):
 LATON = {"REA_Laton": "/Game/RealMaterials/Materials/MI_Brass_dim",
          "HOT_Letras_doradas": "/Game/RealMaterials/Materials/MI_Brass_dim"}     # (hoy, los herrajes del portón)
 
-# El hotel está reparado (decisión del autor, 6-XII): las puertas, como nuevas. Pintura satinada en color plano, sin
+# El hotel está reparado (decisión del autor, 6-XII; biblia §10.6): puertas y ventanas, como nuevas. Pintura satinada en color plano, sin
 # desconchones. Puerta_pintura_nueva = el verde de la carpintería, sólo para las hojas exteriores (puertas_hotel.py).
 PLANOS = {"Puerta_cerrada": dict(color_de="Puerta_cerrada", rugosidad=0.35),
-          "Puerta_pintura_nueva": dict(color_de="HOT_Pintura_verde_oscuro", rugosidad=0.35)}
+          "Puerta_pintura_nueva": dict(color_de="HOT_Pintura_verde_oscuro", rugosidad=0.35),
+          "HOT_Pintura_verde_oscuro": dict(color_de="HOT_Pintura_verde_oscuro", rugosidad=0.35)}   # carpintería de ventanas, también reparada
 
 
 def planos():

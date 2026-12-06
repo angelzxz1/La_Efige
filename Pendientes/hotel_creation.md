@@ -67,7 +67,7 @@ Instancias que siguen en **color plano** y lo que les toca (ver `14-fab-lista-de
 ## 3. Puertas
 
 - [ ] **Hojas interiores de verdad.** Hoy son tablas lisas de 5 cm. Buscar en Fab una puerta de época (cuarterones, pomo de latón) y cambiarla en `SM_Puerta_hoja_*`.
-- [x] **Puertas como nuevas** (6-XII, decisión del autor: el hotel está reparado). Interiores (`Puerta_cerrada`) y exteriores (`Puerta_pintura_nueva`, el verde de la carpintería) en pintura satinada lisa, sin desconchones; herrajes del portón en latón (`MI_Brass_dim`). Las ventanas siguen con la pintura desconchada. ❓ DECIDIR si también se reparan.
+- [x] **Puertas como nuevas** (6-XII, decisión del autor: el hotel está reparado). Interiores (`Puerta_cerrada`) y exteriores (`Puerta_pintura_nueva`, el verde de la carpintería) en pintura satinada lisa, sin desconchones; herrajes del portón en latón (`MI_Brass_dim`). La carpintería de las ventanas (`HOT_Pintura_verde_oscuro`), también lisa y nueva (6-XII; el autor lo fija en la biblia §10.6). Las alas muertas siguen tapiadas y deterioradas.
 - [x] **Puertas dobles sin hueco** (6-XII): en el modelo, las hojas del portón y del portón de carros dejaban 2 cm en el centro; la exportación lleva el canto de cada hoja hasta el eje.
 - [ ] **Picaportes y bocallaves.** El del cuarto del bebé (`G9`), **sin polvo**.
 - [ ] **Puertas clavadas** (101, 103, 104, `P7`, `P16`): que se vean los tablones clavados, no una caja.
