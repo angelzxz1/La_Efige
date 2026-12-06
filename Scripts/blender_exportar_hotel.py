@@ -10,6 +10,7 @@ Uso (sin abrir Blender):
 · Origen = centro del porche, a la altura del suelo de la planta baja (la grava queda a −1,5 m).
   Ejes del archivo de Blender: X este, Y norte, Z arriba, metros.
 · UV0 en metros por proyección en caja (uv_metros): el material usa UV con Tiling = 1 / metros por repetición.
+  En el ladrillo, además, U sigue el muro y dobla las esquinas y las jambas sin cortar las hiladas (uv_ladrillo_continuo).
 · Las puertas salen aparte (exportar_puertas): una malla por hoja con el origen en la bisagra, y puertas.json.
 · No se exporta: los suelos de colores y las etiquetas de las plantas de trabajo, los Vecinos de referencia, la biblioteca oculta
   (plantillas de hojas), la niebla ni el terreno plano de Blender (el terreno es el Landscape).
@@ -100,6 +101,74 @@ def uv_metros(me):
     capa.data.foreach_set("uv", np.column_stack([u, v]).ravel())
 
 
+LADRILLO = "HOT_Ladrillo_rojo_bandas_crema"
+
+
+def uv_ladrillo_continuo(me):
+    """Sobre uv_metros: en las caras verticales de ladrillo, U sigue el muro y continúa al doblar las esquinas y al
+    entrar en las jambas (las hiladas no se cortan). Cada plano de muro recibe un desplazamiento de U; los planos se
+    enlazan por las aristas VERTICALES que comparten (árbol de máximo peso = longitud compartida). En un contorno
+    cerrado queda una costura: se deja en la esquina más al norte (la trasera). V = altura (m) sin tocar."""
+    import math
+    idx = {i for i, m in enumerate(me.materials) if m and m.name == LADRILLO}
+    if not idx or not me.uv_layers:
+        return None
+    caras = [p for p in me.polygons if p.material_index in idx and abs(p.normal.z) < 0.3]
+    plano_de, planos = {}, {}
+    for p in caras:
+        n = p.normal; h = math.hypot(n.x, n.y); nx, ny = n.x / h, n.y / h
+        k = (round(nx, 2), round(ny, 2), round((nx * p.center.x + ny * p.center.y) / 0.02))
+        plano_de[p.index] = k
+        e = planos.setdefault(k, dict(r=(-ny, nx), area=0.0)); e["area"] += p.area
+    pos = lambda v: tuple(round(c, 3) for c in me.vertices[v].co)
+    aristas = {}
+    for p in caras:
+        vs = list(p.vertices)
+        for a, b in zip(vs, vs[1:] + vs[:1]):
+            ka, kb = pos(a), pos(b)
+            if abs(ka[2] - kb[2]) < 0.05 or abs(ka[0] - kb[0]) > 0.01 or abs(ka[1] - kb[1]) > 0.01:
+                continue                                   # sólo aristas verticales
+            aristas.setdefault((min(ka, kb), max(ka, kb)), set()).add(plano_de[p.index])
+    enlaces = {}
+    for (ka, kb), ps in aristas.items():
+        ps = sorted(ps)
+        for i in range(len(ps)):
+            for j in range(i + 1, len(ps)):
+                e = enlaces.setdefault((ps[i], ps[j]), [0.0, ka, -1e9])
+                e[0] += abs(ka[2] - kb[2]); e[2] = max(e[2], ka[1])
+    # Kruskal: más longitud compartida primero; a igualdad, la esquina más al sur (la costura se va al norte)
+    padre = {k: k for k in planos}
+    def raiz(k):
+        while padre[k] != k:
+            padre[k] = padre[padre[k]]; k = padre[k]
+        return k
+    arbol = {k: [] for k in planos}
+    for (a, b), (L, q, ymax) in sorted(enlaces.items(), key=lambda it: (-round(it[1][0], 1), it[1][2])):
+        ra, rb = raiz(a), raiz(b)
+        if ra != rb:
+            padre[ra] = rb; arbol[a].append((b, q)); arbol[b].append((a, q))
+    # desplazamientos: desde el plano de más área de cada grupo, por el árbol
+    c, grupos = {}, 0
+    for k0 in sorted(planos, key=lambda k: -planos[k]["area"]):
+        if k0 in c:
+            continue
+        grupos += 1; c[k0] = 0.0; pila = [k0]
+        while pila:
+            a = pila.pop(); ra = planos[a]["r"]
+            for b, q in arbol[a]:
+                if b in c:
+                    continue
+                rb = planos[b]["r"]
+                c[b] = (q[0] * ra[0] + q[1] * ra[1] + c[a]) - (q[0] * rb[0] + q[1] * rb[1]); pila.append(b)
+    uv = me.uv_layers[0].data
+    for p in caras:
+        k = plano_de[p.index]; r = planos[k]["r"]
+        for li in p.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            uv[li].uv = (co.x * r[0] + co.y * r[1] + c[k], co.z)
+    return "%d caras de ladrillo, %d planos, %d enlaces, %d grupos" % (len(caras), len(planos), sum(len(v) for v in arbol.values()) // 2, grupos)
+
+
 def juntar(nombre, obs):
     """Copia cada objeto con sus modificadores aplicados y las junta en una sola malla."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -135,6 +204,7 @@ for nombre, specs in GRUPOS.items():
     con_uv = sum(1 for o in obs if o.type == "MESH" and len(o.data.uv_layers))
     final = juntar(nombre, obs)
     uv_metros(final.data)
+    lad = uv_ladrillo_continuo(final.data)
     n_tri = sum(len(p.vertices) - 2 for p in final.data.polygons)
     mats = sorted({s.material.name for s in final.material_slots if s.material})
     bpy.ops.object.select_all(action="DESELECT"); final.select_set(True)
@@ -142,7 +212,8 @@ for nombre, specs in GRUPOS.items():
     bpy.ops.export_scene.fbx(filepath=ruta, use_selection=True, apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS",
                              object_types={"MESH"}, use_mesh_modifiers=True, mesh_smooth_type="FACE", add_leaf_bones=False,
                              bake_anim=False, axis_forward="-Z", axis_up="Y")
-    informe.append("%s: %d objetos (%d con UV propias, sustituidas), %d triángulos, materiales %s" % (nombre, len(obs), con_uv, n_tri, mats))
+    informe.append("%s: %d objetos (%d con UV propias, sustituidas), %d triángulos, materiales %s%s" % (nombre, len(obs), con_uv, n_tri, mats,
+                   " · ladrillo continuo: " + lad if lad else ""))
     bpy.data.objects.remove(final, do_unlink=True)
 
 # ── PUERTAS ──────────────────────────────────────────────────────────────────
