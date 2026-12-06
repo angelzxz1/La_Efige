@@ -9,6 +9,7 @@ Uso (sin abrir Blender):
   cada hueco recibe una instancia de M_Oakhaven_Superficie.
 · Origen = centro del porche, a la altura del suelo de la planta baja (la grava queda a −1,5 m).
   Ejes del archivo de Blender: X este, Y norte, Z arriba, metros.
+· UV0 en metros por proyección en caja (uv_metros): el material usa UV con Tiling = 1 / metros por repetición.
 · Las puertas salen aparte (exportar_puertas): una malla por hoja con el origen en la bisagra, y puertas.json.
 · No se exporta: los suelos de colores y las etiquetas de las plantas de trabajo, los Vecinos de referencia, la biblioteca oculta
   (plantillas de hojas), la niebla ni el terreno plano de Blender (el terreno es el Landscape).
@@ -74,6 +75,31 @@ def cortar_sur(me):
     bm.to_mesh(me); bm.free()
 
 
+def uv_metros(me):
+    """UV0 por proyección en caja, a escala real: 1 unidad de UV = 1 m. Cada cara se proyecta desde el eje al que
+    más mira (como el triplanar del maestro, pero horneado: una sola lectura por textura, y no resbala si la pieza
+    se mueve). En Unreal, Tiling = 1 / metros que cubre una repetición. Muros: U horizontal, V hacia arriba, sin
+    espejo vista desde fuera de la cara. Borra las UV que hubiera (las mallas de Blender del hotel no tenían)."""
+    import numpy as np
+    while me.uv_layers:
+        me.uv_layers.remove(me.uv_layers[0])
+    capa = me.uv_layers.new(name="UV_metros")
+    nl, nf = len(me.loops), len(me.polygons)
+    if not nl:
+        return
+    co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+    vi = np.empty(nl, dtype=np.int64); me.loops.foreach_get("vertex_index", vi)
+    pn = np.empty(nf * 3); me.polygons.foreach_get("normal", pn); pn = pn.reshape(-1, 3)
+    ls = np.empty(nf, dtype=np.int64); me.polygons.foreach_get("loop_start", ls)
+    lt = np.empty(nf, dtype=np.int64); me.polygons.foreach_get("loop_total", lt)
+    orden = np.argsort(ls)
+    cara = np.repeat(orden, lt[orden])         # cara de cada esquina (en Blender los bucles de una cara son contiguos)
+    p = co[vi]; n = pn[cara]; eje = np.argmax(np.abs(n), axis=1); sg = np.where(n[np.arange(nl), eje] >= 0, 1.0, -1.0)
+    u = np.where(eje == 0, p[:, 1] * sg, np.where(eje == 1, -p[:, 0] * sg, p[:, 0] * sg))
+    v = np.where(eje == 2, p[:, 1], p[:, 2])
+    capa.data.foreach_set("uv", np.column_stack([u, v]).ravel())
+
+
 def juntar(nombre, obs):
     """Copia cada objeto con sus modificadores aplicados y las junta en una sola malla."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -106,7 +132,9 @@ for nombre, specs in GRUPOS.items():
     obs = [o for s in specs for o in objetos(s)]
     if not obs:
         informe.append("%s: VACÍO" % nombre); continue
+    con_uv = sum(1 for o in obs if o.type == "MESH" and len(o.data.uv_layers))
     final = juntar(nombre, obs)
+    uv_metros(final.data)
     n_tri = sum(len(p.vertices) - 2 for p in final.data.polygons)
     mats = sorted({s.material.name for s in final.material_slots if s.material})
     bpy.ops.object.select_all(action="DESELECT"); final.select_set(True)
@@ -114,7 +142,7 @@ for nombre, specs in GRUPOS.items():
     bpy.ops.export_scene.fbx(filepath=ruta, use_selection=True, apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS",
                              object_types={"MESH"}, use_mesh_modifiers=True, mesh_smooth_type="FACE", add_leaf_bones=False,
                              bake_anim=False, axis_forward="-Z", axis_up="Y")
-    informe.append("%s: %d objetos, %d triángulos, materiales %s" % (nombre, len(obs), n_tri, mats))
+    informe.append("%s: %d objetos (%d con UV propias, sustituidas), %d triángulos, materiales %s" % (nombre, len(obs), con_uv, n_tri, mats))
     bpy.data.objects.remove(final, do_unlink=True)
 
 # ── PUERTAS ──────────────────────────────────────────────────────────────────
@@ -136,6 +164,7 @@ def _caja(nombre, x0, x1, y0, y1, z0, z1, material):
     return ob
 
 def _exportar_obj(ob, nombre):
+    uv_metros(ob.data)                     # en el marco de la hoja: la veta se mueve con ella
     bpy.ops.object.select_all(action="DESELECT"); ob.select_set(True); bpy.context.view_layer.objects.active = ob
     bpy.ops.export_scene.fbx(filepath=os.path.join(SALIDA, nombre + ".fbx"), use_selection=True, apply_unit_scale=True,
                              apply_scale_options="FBX_SCALE_UNITS", object_types={"MESH"}, mesh_smooth_type="FACE",

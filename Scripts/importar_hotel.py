@@ -8,7 +8,7 @@ Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, c
                        py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB)
 Las puertas no van aquí: salen aparte de Blender y las coloca puertas_hotel.py (BP_Puerta_Hotel).
 
-· Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender.
+· Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender, con UV0 en metros (precisión completa).
 · Una instancia de M_Oakhaven_Superficie por hueco de material, en /Game/Efige/Hotel/Materiales, con el color
   de Blender (materiales.json) como Tinte y textura blanca. Cuando lleguen los Megascans se cambia la textura
   de la instancia y todo el hotel se actualiza. Si una instancia ya existe NO se toca (respeta lo ajustado a mano).
@@ -41,8 +41,8 @@ SUELO_MAX = {"HOT_Grava": 0.09, "HOT_Cesped_muerto": 0.08, "HOT_Seto_muerto": 0.
              "REA_Hierba_seca": 0.08, "HOT_Hiedra_seca": 0.08,
              "HOT_Pizarra": 0.045}   # (y la pizarra: oscura, mate, como en el plano v3)
 COLOR_FIJO = {"HOT_Ladrillo_rojo_bandas_crema": "#8C3B2B"}   # el rojo del ladrillo (blender_hotel_v3.mat_ladrillo)
-# Megascans ya descargados (fab_manifiesto.json → ruta_ue). Se proyectan desde el mundo: las mallas de Blender
-# no tienen UV. Tamano_mundo_m = metros que cubre una repetición de la textura (las superficies de Megascans miden ~2 m).
+# Megascans ya descargados (fab_manifiesto.json → ruta_ue). Las mallas traen UV0 en metros (blender_exportar_hotel.uv_metros):
+# el material va por UV con Tiling = 1 / tamano. tamano = metros que cubre una repetición (las superficies de Megascans miden ~2 m).
 FAB = "/Game/Fab/Megascans/Surfaces"
 TEXTURAS_FAB = {
     "HOT_Ladrillo_rojo_bandas_crema": dict(base=FAB + "/Brick_Wall_Worn_sexkaitb/Medium/sexkaitb_tier_2/Textures/T_sexkaitb_2K",
@@ -101,11 +101,23 @@ def importar_mallas():
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tareas)
     hechas = [t.destination_name for t in tareas if EAL.does_asset_exist("%s/%s" % (MALLAS, t.destination_name))]
     unreal.log("Oakhaven · hotel: %d de %d mallas importadas" % (len(hechas), len(tareas)))
+    for n in hechas:
+        uv_precision_completa("%s/%s" % (MALLAS, n))
     # Los materiales que el importador cree por su cuenta (Interchange) no se usan: se borran.
     for ruta in EAL.list_assets(MALLAS, recursive=True, include_folder=False):
         if unreal.load_asset(ruta).get_class().get_name() in ("Material", "MaterialInstanceConstant"):
             EAL.delete_asset(ruta)
     return hechas
+
+
+def uv_precision_completa(ruta):
+    """Las UV en metros llegan a ~70: en media precisión (16 bits) saltarían de 6 en 6 cm. Se guardan en 32 bits."""
+    sm = unreal.load_asset(ruta); sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    b = sms.get_lod_build_settings(sm, 0)
+    if not b.get_editor_property("use_full_precision_u_vs"):
+        b.set_editor_property("use_full_precision_u_vs", True)
+        sms.set_lod_build_settings(sm, 0, b)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
 
 
 def instancias(colores, recolorear=False):
@@ -196,8 +208,9 @@ def texturas_fab():
         mi = unreal.load_asset(ruta)
         for k, t in texs.items():
             MEL.set_material_instance_texture_parameter_value(mi, k, t)
-        MEL.set_material_instance_static_switch_parameter_value(mi, "Proyeccion_mundo", True)
-        MEL.set_material_instance_scalar_parameter_value(mi, "Tamano_mundo_m", f["tamano"])
+        MEL.set_material_instance_static_switch_parameter_value(mi, "Proyeccion_mundo", False)   # UV en metros, no triplanar
+        MEL.set_material_instance_scalar_parameter_value(mi, "Tiling", 1.0 / f["tamano"])
+        MEL.set_material_instance_scalar_parameter_value(mi, "Tamano_mundo_m", f["tamano"])        # por si se vuelve al triplanar
         MEL.set_material_instance_scalar_parameter_value(mi, "Desaturacion", f["desaturacion"])
         MEL.set_material_instance_scalar_parameter_value(mi, "Brillo", f["brillo"])
         MEL.set_material_instance_scalar_parameter_value(mi, "Rugosidad", f["rugosidad"])

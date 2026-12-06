@@ -21,7 +21,8 @@
 
 ## 1. Mallas y estructura
 
-- [ ] **UV en las mallas de Blender.** No tienen; hoy todo va con proyección triplanar. Sirve para muros, pero no para molduras, marcos ni piezas pequeñas. ❓ DECIDIR: hacer UV en Blender o seguir con triplanar y usar UV sólo en las piezas de detalle.
+- [x] **UV automáticas en las mallas de Blender** (6-XII-2026). `blender_exportar_hotel.py` (uv_metros) proyecta en caja a escala real (1 UV = 1 m) en todas las mallas del hotel y en las hojas de puerta (en el marco de la hoja: la veta gira con ella). Precisión completa de UV en Unreal. Ladrillo y pizarra pasan de triplanar a UV (Tiling 0,5 = 2 m por repetición): una lectura por textura en vez de tres. Decidido con el autor: UV automáticas + UV a mano sólo en las piezas de cerca.
+- [ ] **UV a mano en las piezas que se miran de cerca:** fachada principal (hiladas que arranquen en las esquinas y los dinteles), puerta del porche, cornisas y molduras (franjas de una *trim sheet*), escalera, la 106.
 - [ ] **Bandas crema del ladrillo.** Se perdieron al poner el ladrillo de Megascans. Repintarlas en el material (una banda cada 1,20 m) o con una malla de banda en la fachada.
 - [ ] **Suelos reales por sala.** Hoy son los forjados en color plano. Hacen falta: madera (habitaciones, salones), baldosa hidráulica (vestíbulo, porche), piedra (cocina, office, sótano), ladrillo/tierra (carbonera, bodega).
 - [ ] **Techos** de cada planta, con molduras en vestíbulo, comedor y salones.

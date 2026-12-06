@@ -8,8 +8,9 @@ Todos los Megascans se usan a través de una instancia de este material, nunca c
   · Tinte y Brillo: empujan el color hacia los hex de 01_paletas.png; el suelo nunca más claro que el cielo.
   · Humedad (0–1): oscurece y quita rugosidad (pizarra mojada, piedra tras la lluvia).
   · Tiling: repeticiones por unidad de UV.
-  · Proyeccion_mundo (interruptor estático) y Tamano_mundo_m: para mallas sin UV (el hotel exportado de Blender)
-    la textura se proyecta desde el mundo por los tres ejes (triplanar); una repetición cubre Tamano_mundo_m metros.
+  · Proyeccion_mundo (interruptor estático) y Tamano_mundo_m: para mallas sin UV la textura se proyecta desde el
+    mundo por los tres ejes (triplanar); una repetición cubre Tamano_mundo_m metros. El hotel ya no lo usa: trae
+    UV0 en metros desde Blender y va por UV con Tiling = 1 / metros por repetición.
     Cuesta 3 lecturas por textura: sólo se enciende en las instancias que lo necesitan.
 Texturas de Megascans (importadas por Fab): Albedo (sRGB, «_B»), Normal («_N») y ORD/ORM (R = oclusión, G = rugosidad;
 B sin usar).

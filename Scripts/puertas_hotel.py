@@ -61,6 +61,8 @@ def importar():
     unreal.log("Oakhaven · puertas: %d de %d mallas importadas" % (len(hechas), len(tareas)))
     for n in hechas:                                                   # materiales: las mismas instancias del hotel
         ruta = "%s/%s" % (MALLAS, n); sm = unreal.load_asset(ruta); faltan = []
+        sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem); bs = sms.get_lod_build_settings(sm, 0)
+        bs.set_editor_property("use_full_precision_u_vs", True); sms.set_lod_build_settings(sm, 0, bs)   # UV en metros
         for i, m in enumerate(sm.get_editor_property("static_materials")):
             slot = str(m.get_editor_property("material_slot_name")); mi = "%s/MI_Hotel_%s" % (MATS, slot)
             if EAL.does_asset_exist(mi):
