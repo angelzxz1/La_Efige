@@ -4,11 +4,14 @@
 Antes:  blender -b ".../grand_hotel_heinrich_v3_realismo.blend" --python blender_exportar_hotel.py -- "<10 Unreal>/Fuentes_3D/Hotel"
 Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, crea instancias y coloca)
                        py ".../Scripts/importar_hotel.py" colocar    (sólo vuelve a colocar los actores)
+                       py ".../Scripts/importar_hotel.py" colocar reiniciar   (también lo tocado a mano: todo como en Blender)
                        py ".../Scripts/importar_hotel.py" colores    (vuelve a teñir las instancias con materiales.json)
                        py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB;
                                                                       antes, importar_fab_cache.py si vienen de la caché)
-La estructura, la fachada, la cubierta, el porche, la torre, la escalinata y los tablones llegan POR PIEZAS
-(piezas.json; ver colocar_piezas): un actor por pieza, las piezas iguales comparten malla.
+Todo el hotel llega POR PIEZAS (piezas.json; ver colocar_piezas): un actor por pieza, las piezas iguales comparten
+malla. Lo que se mueva, gire, escale, cambie de malla o borre a mano en el editor se respeta al volver a ejecutar
+(ver «LO TOCADO A MANO SE RESPETA»). Los árboles muertos de Blender no vienen: arboles.json deja un marcador
+(TargetPoint, Oakhaven/Hotel/Arboles_pendientes, con su altura y copa en las etiquetas) donde irá cada árbol de Megascans.
 Las puertas no van aquí: salen aparte de Blender y las coloca puertas_hotel.py (BP_Puerta_Hotel).
 
 · Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender, con UV0 en metros (precisión completa).
@@ -146,7 +149,8 @@ def importar_mallas():
         t.filename = os.path.join(FUENTES, f); t.destination_path = MALLAS; t.destination_name = f[:-4]
         t.replace_existing = True; t.automated = True; t.save = True; t.options = ui
         tareas.append(t)
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tareas)
+    if tareas:
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tareas)
     hechas = [t.destination_name for t in tareas if EAL.does_asset_exist("%s/%s" % (MALLAS, t.destination_name))]
     unreal.log("Oakhaven · hotel: %d de %d mallas importadas" % (len(hechas), len(tareas)))
     for n in hechas:
@@ -216,8 +220,10 @@ def preparar_malla(nombre, ruta=None, colision=True):
 
 
 def colocar(nombres):
+    """Mallas de grupo enteras (de antes de las piezas; hoy ya no sale ninguna). Quita las de antes."""
     for a in EAS.get_all_level_actors():
-        if unreal.Name(ETIQUETA) in a.tags:
+        t = list(a.tags)
+        if unreal.Name(ETIQUETA) in t and not any(unreal.Name(x) in t for x in ("OakhavenPieza", "OakhavenArbolPendiente", "OakhavenRegistro")):
             EAS.destroy_actor(a)
     pos = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
     for n in nombres:
@@ -234,13 +240,13 @@ def colocar(nombres):
 
 
 # ── PIEZAS (lego) ────────────────────────────────────────────────────────────
-# La estructura, la fachada, la cubierta, el porche, la torre, la escalinata y los tablones de las alas llegan por
-# piezas (blender_exportar_hotel.exportar_piezas): una malla por pieza distinta en Fuentes_3D/Hotel/Piezas/<Grupo>/, y
+# Todo el hotel (estructura, fachada, cubierta, porche, torre, escalinata, tablones, hiedra, jardín, setos, verja,
+# faroles, césped y detalles de realismo) llega por piezas (blender_exportar_hotel.exportar_piezas): una malla por pieza distinta en Fuentes_3D/Hotel/Piezas/<Grupo>/, y
 # piezas.json con cada copia (pos en m del marco del hotel: x este desde el porche, y norte desde la fachada, z desde
 # la planta baja; giro en grados alrededor de Z en Blender; espejo en X). Cada copia es un actor suelto en
 # Oakhaven/Hotel/<Grupo>/<familia>: se puede mover, girar, escalar o cambiar de malla sin tocar las demás.
 PIEZAS = "/Game/Efige/Hotel/Piezas"
-SIN_COLISION_GRUPOS = {"Alas_tablones"}
+SIN_COLISION_GRUPOS = {"Alas_tablones", "Hiedra", "Setos", "Cesped", "Realismo"}   # (hojas, matas, bajantes, cortinas…: no se pisan ni paran)
 
 
 def leer_piezas():
@@ -283,38 +289,160 @@ def importar_piezas(d):
     unreal.log("Oakhaven · hotel: %d de %d mallas de piezas importadas" % (hechas, len(d["mallas"])))
 
 
-def colocar_piezas(d):
+# ── LO TOCADO A MANO SE RESPETA ──────────────────────────────────────────────
+# Cada actor que coloca el script lleva dos etiquetas: «Pieza=<id>» (el id estable de piezas.json: grupo/familia@pos)
+# y «Puesta=<malla>|x|y|z|pitch|yaw|roll|sx|sy|sz» (cómo lo dejó). Al volver a ejecutar:
+#  · si el actor sigue como lo dejó el script → se borra y se coloca de nuevo (con la malla y el sitio nuevos);
+#  · si se ha movido, girado, escalado o se le ha cambiado la malla → NO se toca (y su copia no se vuelve a poner);
+#  · si se borró a mano → no vuelve (el registro, un actor Nota «Hotel_Registro_piezas», recuerda lo que se puso).
+# Duplicar a mano una pieza también vale: la copia se queda (está «tocada») y el original sigue mandando el script.
+# Para que el script vuelva a mandar sobre todo:  py ".../importar_hotel.py" colocar reiniciar
+PIEZA, MARCA, REGISTRO = "OakhavenPieza", "OakhavenArbolPendiente", "OakhavenRegistro"
+
+
+def _etiqueta(a, pref):
+    for t in a.tags:
+        t = str(t)
+        if t.startswith(pref):
+            return t[len(pref):]
+    return None
+
+
+def _malla_de_actor(a):
+    c = a.get_component_by_class(unreal.StaticMeshComponent)
+    return c.static_mesh.get_path_name().split(".")[0] if c and c.static_mesh else "-"
+
+
+def _puesta(a):
+    l = a.get_actor_location(); r = a.get_actor_rotation(); e = a.get_actor_scale3d()
+    return "|".join([_malla_de_actor(a)] + ["%.3f" % v for v in (l.x, l.y, l.z, r.pitch, r.yaw, r.roll, e.x, e.y, e.z)])
+
+
+def _tocado(a):
+    p = _etiqueta(a, "Puesta=")
+    if p is None:
+        return False                     # colocado por una versión anterior del script (ya comprobado: nada tocado)
+    antes = p.split("|"); ahora = _puesta(a).split("|")
+    if antes[0] != ahora[0]:
+        return True
+    va, vn = [float(x) for x in antes[1:]], [float(x) for x in ahora[1:]]
+    if any(abs(va[i] - vn[i]) > 0.5 for i in range(3)):
+        return True
+    if any(abs(((va[i] - vn[i]) + 180) % 360 - 180) > 0.05 for i in range(3, 6)):
+        return True
+    return any(abs(va[i] - vn[i]) > 1e-3 for i in range(6, 9))
+
+
+def _registro(crear=True):
+    for a in EAS.get_all_level_actors():
+        if unreal.Name(REGISTRO) in a.tags:
+            return a
+    if not crear:
+        return None
+    a = EAS.spawn_actor_from_class(unreal.Note, unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100 + 2000))
+    a.set_actor_label("Hotel_Registro_piezas"); a.set_folder_path(CARPETA)
+    a.set_editor_property("tags", [unreal.Name(REGISTRO)])
+    return a
+
+
+def leer_arboles():
+    ruta = os.path.join(FUENTES, "arboles.json")
+    return json.load(open(ruta, encoding="utf-8")) if os.path.exists(ruta) else []
+
+
+def colocar_piezas(d, arboles, reiniciar=False):
     """Marco del hotel → mundo: norte = FACHADA_Y + y, este = x, z = SUELO_Z + z. La malla llega de Blender con la Y
-    invertida; con el actor a yaw 90 queda bien orientada. Una pieza girada θ en Blender va a yaw 90 − θ."""
+    invertida; con el actor a yaw 90 queda bien orientada. Una pieza girada θ en Blender va a yaw 90 − θ.
+    Los árboles (arboles.json) quedan como marcadores (TargetPoint) en Oakhaven/Hotel/Arboles_pendientes."""
     base = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
-    cuenta, peor = {}, []
-    for c in d["copias"]:
-        ruta = "%s/%s/%s" % (PIEZAS, c["grupo"], c["malla"])
-        sm = unreal.load_asset(ruta)
-        if sm is None:
-            unreal.log_error("Oakhaven · hotel: falta %s" % ruta); continue
+    entradas = [dict(c, marca=False) for c in d["copias"]] + \
+               [dict(id="Arboles/" + t["nombre"], marca=True, pos=t["pos"], giro=0.0, espejo=False, grupo="Arboles_pendientes",
+                     familia="", malla=None, nombre=t["nombre"], altura=t["altura"], copa=t["copa"]) for t in arboles]
+    reg = _registro()
+    antes = {_etiqueta_str(t, "Colocada=") for t in reg.tags} - {None}
+    intactos, tocados, quitados = {}, {}, 0
+    for a in EAS.get_all_level_actors():
+        tags = [str(t) for t in a.tags]
+        if ETIQUETA not in tags or REGISTRO in tags or (PIEZA not in tags and MARCA not in tags):
+            continue
+        i = _etiqueta(a, "Pieza=")
+        if not reiniciar and _tocado(a):
+            tocados[i] = tocados.get(i, 0) + 1
+        else:
+            intactos[i] = intactos.get(i, 0) + 1
+            EAS.destroy_actor(a); quitados += 1
+    ids = {e["id"] for e in entradas}
+    cuenta, peor, puestas, saltadas, borradas = {}, [], 0, 0, 0
+    for c in entradas:
+        i = c["id"]
+        if not reiniciar and not intactos.get(i):
+            if tocados.get(i):
+                saltadas += 1; continue                  # la dejó alguien a mano en otro sitio
+            if i in antes:
+                borradas += 1; continue                  # se borró a mano
         x, y, z = c["pos"]
         loc = base + unreal.Vector(y * 100, x * 100, z * 100)
-        a = EAS.spawn_actor_from_object(sm, loc, unreal.Rotator(0, 0, YAW - c["giro"]))
-        if c["espejo"]:
-            a.set_actor_scale3d(unreal.Vector(-1, 1, 1))
-        n = c["malla"].replace("SM_Hotel_", ""); cuenta[n] = cuenta.get(n, 0) + 1
-        a.set_actor_label("%s_%02d" % (n, cuenta[n]))
-        a.set_folder_path("%s/%s/%s" % (CARPETA, c["grupo"], _familia_carpeta(c["familia"])))
-        a.set_editor_property("tags", [unreal.Name(ETIQUETA), unreal.Name("OakhavenPieza")])
-        comp = a.get_component_by_class(unreal.StaticMeshComponent)
-        comp.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
-        if c["grupo"] in SIN_COLISION_GRUPOS:
-            comp.set_collision_profile_name("NoCollision")
-        # comprobación: la caja del actor tiene que coincidir con la de la pieza en Blender
-        o, e = a.get_actor_bounds(False)
-        (x0, y0, z0), (x1, y1, z1) = c["caja"]
-        esperado = [(FACHADA_Y + y0) * 100, (FACHADA_Y + y1) * 100, x0 * 100, x1 * 100, (SUELO_Z + z0) * 100, (SUELO_Z + z1) * 100]
-        real = [o.x - e.x, o.x + e.x, o.y - e.y, o.y + e.y, o.z - e.z, o.z + e.z]
-        peor.append((max(abs(p - q) for p, q in zip(esperado, real)), a.get_actor_label()))
+        if c["marca"]:
+            a = EAS.spawn_actor_from_class(unreal.TargetPoint, loc, unreal.Rotator(0, 0, 0))
+            a.set_actor_label("Arbol_pendiente_%s" % c["nombre"].rsplit("_", 1)[-1])
+            a.set_folder_path("%s/Arboles_pendientes" % CARPETA)
+            a.set_editor_property("tags", [unreal.Name(ETIQUETA), unreal.Name(MARCA), unreal.Name("Pieza=" + i),
+                                           unreal.Name("Altura=%.1fm" % c["altura"]), unreal.Name("Copa=%.1fm" % c["copa"])])
+        else:
+            ruta = "%s/%s/%s" % (PIEZAS, c["grupo"], c["malla"])
+            sm = unreal.load_asset(ruta)
+            if sm is None:
+                unreal.log_error("Oakhaven · hotel: falta %s" % ruta); continue
+            a = EAS.spawn_actor_from_object(sm, loc, unreal.Rotator(0, 0, YAW - c["giro"]))
+            if c["espejo"]:
+                a.set_actor_scale3d(unreal.Vector(-1, 1, 1))
+            n = c["malla"].replace("SM_Hotel_", ""); cuenta[n] = cuenta.get(n, 0) + 1
+            a.set_actor_label("%s_%02d" % (n, cuenta[n]))
+            a.set_folder_path("%s/%s/%s" % (CARPETA, c["grupo"], _familia_carpeta(c["familia"])))
+            a.set_editor_property("tags", [unreal.Name(ETIQUETA), unreal.Name(PIEZA), unreal.Name("Pieza=" + i)])
+            comp = a.get_component_by_class(unreal.StaticMeshComponent)
+            comp.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+            if c["grupo"] in SIN_COLISION_GRUPOS:
+                comp.set_collision_profile_name("NoCollision")
+            # comprobación: la caja del actor tiene que coincidir con la de la pieza en Blender
+            o, e = a.get_actor_bounds(False)
+            (x0, y0, z0), (x1, y1, z1) = c["caja"]
+            esperado = [(FACHADA_Y + y0) * 100, (FACHADA_Y + y1) * 100, x0 * 100, x1 * 100, (SUELO_Z + z0) * 100, (SUELO_Z + z1) * 100]
+            real = [o.x - e.x, o.x + e.x, o.y - e.y, o.y + e.y, o.z - e.z, o.z + e.z]
+            peor.append((max(abs(p - q) for p, q in zip(esperado, real)), a.get_actor_label()))
+        a.set_editor_property("tags", list(a.tags) + [unreal.Name("Puesta=" + _puesta(a))])
+        puestas += 1
+    reg.set_editor_property("tags", [unreal.Name(REGISTRO)] +
+                            [unreal.Name("Colocada=" + i) for i in sorted(ids if reiniciar else ids | antes)])
     peor.sort(reverse=True)
-    unreal.log("Oakhaven · hotel: colocadas %d piezas; desvío máximo de las cajas %.1f cm (%s)"
-               % (len(d["copias"]), peor[0][0] if peor else 0, ", ".join("%s %.1f" % (l, v) for v, l in peor[:5])))
+    unreal.log("Oakhaven · hotel: %d piezas puestas (%d quitadas antes); %d respetadas por estar tocadas a mano, %d no vuelven "
+               "por estar borradas a mano%s; desvío máximo de las cajas %.1f cm (%s)"
+               % (puestas, quitados, saltadas, borradas, " (REINICIAR: todo como sale de Blender)" if reiniciar else "",
+                  peor[0][0] if peor else 0, ", ".join("%s %.1f" % (l, v) for v, l in peor[:5])))
+    huerfanas = [i for i in tocados if i not in ids]
+    if huerfanas:
+        unreal.log_warning("Oakhaven · hotel: %d piezas tocadas a mano ya no salen de Blender (se quedan): %s" % (len(huerfanas), huerfanas[:10]))
+
+
+def limpiar_piezas(d):
+    """Borra las mallas de piezas que ya no salen de Blender y que ningún actor del nivel usa (las de piezas tocadas a mano
+    se quedan)."""
+    vale = {"%s/%s/%s" % (PIEZAS, m["grupo"], m["nombre"]) for m in d["mallas"]}
+    usadas = {_malla_de_actor(a) for a in EAS.get_all_level_actors() if a.get_component_by_class(unreal.StaticMeshComponent)}
+    n = 0
+    for ruta in EAL.list_assets(PIEZAS, recursive=True, include_folder=False):
+        r = ruta.split(".")[0]
+        if r not in vale and r not in usadas:
+            if EAL.delete_asset(r):
+                n += 1
+            else:
+                unreal.log_warning("Oakhaven · hotel: no se pudo borrar %s" % r)
+    unreal.log("Oakhaven · hotel: %d mallas de piezas que ya no se usan, borradas" % n)
+
+
+def _etiqueta_str(t, pref):
+    t = str(t)
+    return t[len(pref):] if t.startswith(pref) else None
 
 
 def _familia_carpeta(f):
@@ -428,6 +556,10 @@ if modo == "colores":
     planos()
     unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
     raise SystemExit
+_mundo = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+if _mundo is None or _mundo.get_name() != "L_Oakhaven":      # el hotel sólo se coloca en su nivel
+    unreal.log_error("Oakhaven · hotel: abre /Game/Efige/Mapas/L_Oakhaven antes (el nivel abierto es %s)" % (_mundo.get_name() if _mundo else None))
+    raise SystemExit
 piezas = leer_piezas()
 if modo == "colocar":
     nombres = [f[:-4] for f in sorted(os.listdir(FUENTES)) if f.endswith(".fbx") and not f.startswith("SM_Puerta_")]
@@ -441,5 +573,7 @@ else:
         importar_piezas(piezas)
 colocar(nombres)
 if piezas:
-    colocar_piezas(piezas)
+    colocar_piezas(piezas, leer_arboles(), reiniciar="reiniciar" in sys.argv[2:])
+    if modo != "colocar":
+        limpiar_piezas(piezas)
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)

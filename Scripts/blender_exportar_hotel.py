@@ -4,12 +4,14 @@
 Uso (sin abrir Blender):
   blender -b "05 Arte/3D/grand_hotel_heinrich_v3_realismo.blend" --python blender_exportar_hotel.py -- <carpeta_salida>
 
-· POR PIEZAS (exportar_piezas, grupos de MODULAR: estructura, fachada, cubierta, porche, torre, escalinata, tablones):
+· TODO POR PIEZAS (exportar_piezas, grupos de MODULAR: estructura, fachada, cubierta, porche, torre, escalinata, tablones,
+  hiedra, jardín, setos, verja —en tramos de 15 barrotes—, faroles, césped y realismo —bajantes, canalones, cortinas…—):
   cada objeto —o familia de objetos que forman una cosa, ver FAMILIAS— se parte en piezas (lo que se toca, o está a
   menos de CERCA: una esquina de sillares, una ventana con su recerco…). Las piezas iguales, aunque estén giradas 90°
   o en espejo, comparten una malla (Piezas/<Grupo>/SM_Hotel_*.fbx, origen abajo en el centro) y piezas.json dice dónde
   va cada copia. Antes, separar_coplanares() adelanta 4 mm el detalle que coincide con el muro (sin parpadeo).
-· El resto (hiedra, jardín, setos, verja, faroles, realismo): una malla por grupo, como antes.
+  Cada copia lleva un id estable (grupo/familia@pos) para que importar_hotel.py respete lo que se toque a mano.
+· Los árboles muertos (REA_Arbol_muerto_*) no se exportan: arboles.json apunta su sitio para los de Megascans.
 · Una malla por grupo (colección): se juntan sus objetos con los modificadores aplicados y conservan los
   huecos de material con el nombre de Blender (HOT_Ladrillo_rojo_bandas_crema, HOT_Pizarra…). En Unreal,
   cada hueco recibe una instancia de M_Oakhaven_Superficie.
@@ -43,9 +45,13 @@ GRUPOS = {   # nombre del FBX: colecciones que entran
     "SM_Hotel_Verja": ["HOT_Verja_y_faroles:HOT_Verja_de_hierro", "HOT_Verja_y_faroles:HOT_Pilares_de_la_verja"],
     "SM_Hotel_Faroles": ["HOT_Verja_y_faroles:HOT_Faroles_hierro", "HOT_Verja_y_faroles:HOT_Faroles_postes",
                          "HOT_Verja_y_faroles:HOT_Faroles_vidrio_apagado"],
+    "SM_Hotel_Cesped": ["REA_Realismo:REA_Cesped_hierba_seca"],     # (antes que Realismo: cada objeto va al primer grupo que lo pide)
     "SM_Hotel_Realismo": ["REA_Realismo"],
 }
 NO_MATERIALES = {"REA_Niebla"}   # piezas de niebla de Blender: no van al juego
+# Los árboles muertos de Blender no se exportan: se sustituirán por árboles de Megascans (Quixel). Sólo se apunta dónde
+# estaban (arboles.json: pie del tronco, altura y copa) e importar_hotel.py deja un marcador en cada sitio.
+ARBOLES = r"^REA_Arbol_muerto_\d+$"
 
 # Puertas: salen de las mallas del hotel y se exportan aparte, con el origen en la bisagra (ver exportar_puertas()).
 PUERTAS_OBJ = {"PB_Puertas_cerradas", "P1_Puertas_cerradas", "SO_Puertas_cerradas", "P1_Puertas_clavadas_tapiadas",
@@ -57,8 +63,8 @@ GEO_V3 = os.path.normpath(os.path.join(os.path.dirname(bpy.data.filepath), "..",
 # La verja y sus pilares se adelantan hasta y 191 (Blender Y −41) y todo lo que quedaba al sur se corta.
 MOVER = {"HOT_Verja_de_hierro": (0.0, 17.3, 0.0), "HOT_Pilares_de_la_verja": (0.0, 17.3, 0.0)}
 CORTE_Y = -41.2                  # Blender Y (fachada = 0, sur negativo); v2 y ≈ 190,8
-CORTAR_PLANO = {"HOT_Camino_de_grava", "REA_Cesped_hierba_seca", "HOT_Faroles_hierro", "HOT_Faroles_postes",
-                "HOT_Faroles_vidrio_apagado", "HOT_Explanada_de_grava", "HOT_Glorieta_de_carruajes"}
+CORTAR_PLANO = {"HOT_Camino_de_grava", "REA_Cesped_hierba_seca", "HOT_Explanada_de_grava", "HOT_Glorieta_de_carruajes"}
+# (los faroles no se cortan: van por piezas y los que quedan enteros al sur de CORTE_Y se quitan enteros)
 
 
 # ── INTERIOR POR SALA ────────────────────────────────────────────────────────
@@ -147,6 +153,7 @@ def objetos(spec):
         return bool(m) and SALA_MAT.get(m.group(2), (None, None))[1] is not None
     obs = [o for o in obs if (not o.hide_render or suelo_util(o)) and o.name not in PUERTAS_OBJ]      # fuera lo oculto: etiquetas (los textos visibles, como el rótulo, salen como malla) (y los suelos de trabajo sin uso)
     obs = [o for o in obs if not any(s.material and s.material.name in NO_MATERIALES for s in o.material_slots)]
+    obs = [o for o in obs if not _re.match(ARBOLES, o.name)]          # los árboles: sólo su sitio (exportar_arboles)
     def centro_y(o):
         ps = [o.matrix_world @ __import__("mathutils").Vector(v) for v in o.bound_box]
         return (min(p.y for p in ps) + max(p.y for p in ps)) / 2
@@ -306,8 +313,21 @@ import re as _re2, json as _json2, numpy as _np, mathutils as _mu
 from mathutils.kdtree import KDTree as _KD
 MODULAR = {"SM_Hotel_Estructura": "Estructura", "SM_Hotel_Fachada": "Fachada", "SM_Hotel_Cubierta": "Cubierta",
            "SM_Hotel_Porche": "Porche", "SM_Hotel_Torre": "Torre", "SM_Hotel_Escalinata": "Escalinata",
-           "SM_Hotel_Alas_tablones": "Alas_tablones"}
+           "SM_Hotel_Alas_tablones": "Alas_tablones", "SM_Hotel_Hiedra_seca": "Hiedra", "SM_Hotel_Jardin": "Jardin",
+           "SM_Hotel_Setos": "Setos", "SM_Hotel_Verja": "Verja", "SM_Hotel_Faroles": "Faroles",
+           "SM_Hotel_Cesped": "Cesped", "SM_Hotel_Realismo": "Realismo"}
+SIN_SOLAPES = {"Hiedra", "Setos", "Cesped"}     # grupos que no pasan por separar_coplanares (hojas y matas: no parpadean y son muchas caras)
+ENTERAS = {"REA_Cesped_hierba_seca"}            # familias que no se parten (las 1 132 matas de hierba son un solo suelo)
+# Objetos que se reparten en dos antes de agrupar, según la forma de cada parte: {objeto: (prueba(caja), si, no)}.
+# Canalones y bajantes: lo horizontal y largo es canalón; lo demás (tubo, codo de arriba, zapata) es bajante.
+DIVIDIR = {"REA_Canalones_y_bajantes": (lambda lo, hi: max(hi[0] - lo[0], hi[1] - lo[1]) > 1.0 and hi[2] - lo[2] < 0.3,
+                                        "REA_Canalones", "REA_Bajantes")}
 FAMILIAS = [   # (expresión sobre el nombre del objeto, familia). Lo que no encaja: su propio nombre (sin .001…)
+    (r"^HOT_Faroles_", "Farol"),
+    (r"^HOT_(Fuente_seca|Hielo_de_la_fuente)$", "Fuente"),
+    (r"^REA_(Cortinas_terciopelo|Cortinas_sabanas|Barras_de_cortina)$", "Cortina"),
+    (r"^REA_(Bajantes|Embudos_y_abrazaderas)$", "Bajante"),
+    (r"^REA_Canalones$", "Canalon"),
     (r"^HOT_(Carpinteria_verde|Vidrios|Recercos_de_piedra|Balcones_franceses)$", "Ventana"),
     (r"^HOT_Arcos_", "Arco"),
     (r"^HOT_Mirador_(G2|G12)_", r"Mirador_\1"),
@@ -324,7 +344,11 @@ TOQUE = 0.003                 # m: dos partes cuya caja se toca (o se cruza) van
 TOL = 0.003                   # m: tolerancia al comparar piezas
 # Familias cuyas partes no se tocan pero son una sola cosa: se juntan si están a menos de esta distancia (m).
 # (Las piedras de una esquina van separadas por la junta; las letras flotan delante de la placa.)
-CERCA = {"HOT_Esquinales": 0.30, "HOT_Torre_cornisa_y_esquinales": 0.30, "Rotulo": 0.05, "HOT_Ventanas_tapiadas_tablones": 0.05}
+CERCA = {"HOT_Esquinales": 0.30, "HOT_Torre_cornisa_y_esquinales": 0.30, "Rotulo": 0.05, "HOT_Ventanas_tapiadas_tablones": 0.05,
+         "Farol": 0.05, "Bajante": 0.05,
+         # (None: sólo lo que está unido de verdad; las tablas del alero, las cumbreras y los canalones se cruzan en las
+         # esquinas y, juntando por cajas, cada uno sería una sola pieza alrededor de todo el hotel)
+         "Canalon": None, "REA_Tablas_de_alero": None, "REA_Cumbreras": None}
 
 
 def familia(nombre):
@@ -432,8 +456,9 @@ def separar_coplanares(mallas):
     return sorted(hechos.items(), key=lambda x: -x[1])
 
 
-def _partir(datos, toque=None):
-    """datos: [(nombre_objeto, malla)] de una familia → lista de piezas {v, f, m, mats, objetos}."""
+def _partir(datos, toque=TOQUE, entera=False):
+    """datos: [(nombre_objeto, malla)] de una familia → lista de piezas {v, f, m, mats, objetos}.
+    toque=None: sólo lo unido por aristas; entera=True: todo en una pieza."""
     V, F, M, mats, origen = [], [], [], [], []
     for nom, me in datos:
         base = len(V); V.extend(v.co[:] for v in me.vertices)
@@ -451,7 +476,7 @@ def _partir(datos, toque=None):
         while padre[i] != i:
             padre[i] = padre[padre[i]]; i = padre[i]
         return i
-    for f in F:
+    for f in (F if not entera else [tuple(range(len(V)))] if len(V) else []):
         r0 = raiz(f[0])
         for i in f[1:]:
             ri = raiz(i)
@@ -466,19 +491,21 @@ def _partir(datos, toque=None):
         vs = _np.array(sorted({i for fi in caras for i in F[fi]}))
         cajas.append((V[vs].min(0), V[vs].max(0)))
     # partes cuyas cajas se tocan → misma pieza
-    toque = TOQUE if toque is None else toque
     pp = list(range(len(partes)))
     def rp(i):
         while pp[i] != i:
             pp[i] = pp[pp[i]]; i = pp[i]
         return i
-    orden = sorted(range(len(partes)), key=lambda i: cajas[i][0][0])
-    for a_i, a in enumerate(orden):
-        for b in orden[a_i + 1:]:
-            if cajas[b][0][0] > cajas[a][1][0] + toque:
-                break
-            if _np.all(cajas[a][0] <= cajas[b][1] + toque) and _np.all(cajas[b][0] <= cajas[a][1] + toque):
-                ra, rb = rp(a), rp(b)
+    if toque is not None and len(partes) > 1:            # barrido por X, con numpy (la hiedra son ~19 000 partes)
+        LO = _np.array([c[0] for c in cajas]); HI = _np.array([c[1] for c in cajas])
+        orden = _np.argsort(LO[:, 0], kind="stable"); LO, HI = LO[orden], HI[orden]
+        for i in range(len(orden) - 1):
+            j1 = int(_np.searchsorted(LO[:, 0], HI[i, 0] + toque, side="right"))
+            if j1 <= i + 1:
+                continue
+            ok = _np.all(LO[i + 1:j1] <= HI[i] + toque, axis=1) & _np.all(LO[i] <= HI[i + 1:j1] + toque, axis=1)
+            for j in _np.nonzero(ok)[0]:
+                ra, rb = rp(int(orden[i])), rp(int(orden[i + 1 + j]))
                 if ra != rb:
                     pp[rb] = ra
     grupos = {}
@@ -536,25 +563,131 @@ def _encaja(can, inst):
     return None
 
 
+def _malla_de(nombre, piezas):
+    """Una malla de Blender con las piezas dadas (v, f, m, mats)."""
+    V, F, M, mats = [], [], [], []
+    for p in piezas:
+        base = len(V); V.extend(tuple(float(x) for x in v) for v in p["v"])
+        for f, m in zip(p["f"], p["m"]):
+            n = p["mats"][m]
+            if n not in mats:
+                mats.append(n)
+            F.append(tuple(base + i for i in f)); M.append(mats.index(n))
+    me = bpy.data.meshes.new(nombre); me.from_pydata(V, [], F)
+    for n in mats:
+        me.materials.append(bpy.data.materials.get(n) or mat_int(n))
+    me.polygons.foreach_set("material_index", M)
+    me.update()
+    return me
+
+
+# La verja: dos tiradas de 37 y 51 m. Se parte en tramos iguales de 15 barrotes (2,10 m): los largueros se cortan
+# a medio hueco entre barrotes y cada tramo lleva sus barrotes y su trozo de larguero. Los tramos de en medio son todos
+# la misma malla; los de los extremos, más cortos, otra.
+TRAMOS = {"HOT_Verja_de_hierro": (2.10, 0.055)}   # familia: (largo del tramo en m, medio hueco entre barrotes en m)
+
+
+def _juntar_piezas(lista):
+    V, F, M, mats, obs = [], [], [], [], set()
+    for p in lista:
+        base = sum(len(v) for v in V); V.append(p["v"])
+        for f, m in zip(p["f"], p["m"]):
+            n = p["mats"][m]
+            if n not in mats:
+                mats.append(n)
+            F.append(tuple(base + i for i in f)); M.append(mats.index(n))
+        obs.update(p["objetos"])
+    return dict(v=_np.vstack(V), f=F, m=M, mats=mats, objetos=sorted(obs))
+
+
+def _tramos(datos, largo, medio):
+    """Parte una verja recta (a lo largo de X) en tramos de `largo` m. Los largueros (cajas de 8 vértices más largas que
+    un tramo) se cortan; lo que no está en ninguna tirada (las alas junto a los pilares) va como en _partir."""
+    partes = _partir(datos, None)
+    tiradas = sorted({(round(float(p["v"][:, 0].min()), 3), round(float(p["v"][:, 0].max()), 3)) for p in partes
+                      if _np.ptp(p["v"][:, 0]) > largo})
+    grupos, resto = {}, []
+    for p in partes:
+        lo, hi = p["v"].min(0), p["v"].max(0)
+        if hi[0] - lo[0] > largo and len(p["v"]) == 8:                       # larguero: un trozo por tramo
+            x0, x1 = round(float(lo[0]), 3), round(float(hi[0]), 3); n = int((x1 - x0) // largo)
+            cortes = [x0] + [x0 + k * largo - medio for k in range(1, n + 1)] + [x1]
+            medio_x = (lo[0] + hi[0]) / 2
+            for k in range(len(cortes) - 1):
+                if cortes[k + 1] - cortes[k] < 1e-3:
+                    continue
+                v = p["v"].copy(); v[:, 0] = _np.where(p["v"][:, 0] < medio_x, cortes[k], cortes[k + 1])
+                grupos.setdefault(((x0, x1), k), []).append(dict(p, v=v))
+            continue
+        cx = (lo[0] + hi[0]) / 2
+        t = next((t for t in tiradas if t[0] - 0.01 <= cx <= t[1] + 0.01), None)
+        if t is None or hi[1] - lo[1] > 0.5:
+            resto.append(p); continue
+        grupos.setdefault((t, int((lo[0] - t[0] + medio) // largo)), []).append(p)
+    piezas = [_juntar_piezas(l) for _, l in sorted(grupos.items())]
+    if resto:
+        piezas += _partir([(n, _malla_de(n + "_resto", [p for p in resto if n in p["objetos"]])) for n in {o for p in resto for o in p["objetos"]}])
+    return piezas
+
+
+def exportar_arboles():
+    """Dónde estaban los árboles muertos de Blender: arboles.json (marco del hotel, m): pie del tronco, altura, copa."""
+    dg = bpy.context.evaluated_depsgraph_get(); lista = []
+    for o in sorted(bpy.data.objects, key=lambda o: o.name):
+        if not _re2.match(ARBOLES, o.name) or o.hide_render:
+            continue
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg); me.transform(o.matrix_world)
+        v = _np.array([x.co[:] for x in me.vertices]); bpy.data.meshes.remove(me)
+        lo, hi = v.min(0), v.max(0)
+        if hi[1] < CORTE_Y:                                   # al sur de la verja: fuera del pueblo
+            continue
+        pie = v[v[:, 2] < lo[2] + 0.6]                        # el arranque del tronco
+        cx, cy = pie[:, 0].mean(), pie[:, 1].mean()
+        lista.append(dict(nombre=o.name.replace("REA_", ""), pos=[round(float(cx - ORIGEN[0]), 3), round(float(cy - ORIGEN[1]), 3),
+                                                                round(float(lo[2] - ORIGEN[2]), 3)],
+                          altura=round(float(hi[2] - lo[2]), 2), copa=round(float(max(hi[0] - lo[0], hi[1] - lo[1])), 2)))
+    _json2.dump(lista, open(os.path.join(SALIDA, "arboles.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    informe.append("Árboles: %d sitios apuntados en arboles.json (no se exportan)" % len(lista))
+
+
 def exportar_piezas(salida_piezas):
-    import shutil
+    import shutil, math
     dg = bpy.context.evaluated_depsgraph_get()
     if os.path.isdir(salida_piezas):
         shutil.rmtree(salida_piezas)
     mallas, grupo_de = {}, {}
     for nombre, grupo in MODULAR.items():
-        for s in GRUPOS[nombre]:
-            for o in objetos(s):
-                mallas[o.name] = malla_mundo(o, dg); grupo_de[o.name] = grupo
-    solapes = separar_coplanares(mallas)
+        for o in [o for s in GRUPOS[nombre] for o in objetos(s) if o.name not in grupo_de]:
+            mallas[o.name] = malla_mundo(o, dg); grupo_de[o.name] = grupo
+    import time; t0 = time.time()
+    solapes = separar_coplanares({n: me for n, me in mallas.items() if grupo_de[n] not in SIN_SOLAPES})
+    print("TIEMPO solapes %.0f s" % (time.time() - t0))
+    # objetos que se reparten en dos (canalones / bajantes)
+    for nom, (prueba, si, no) in DIVIDIR.items():
+        if nom not in mallas:
+            continue
+        me = mallas.pop(nom); g = grupo_de[nom]
+        partes = _partir([(nom, me)], None); bpy.data.meshes.remove(me)
+        for nuevo, sel in ((si, [p for p in partes if prueba(p["v"].min(0), p["v"].max(0))]),
+                           (no, [p for p in partes if not prueba(p["v"].min(0), p["v"].max(0))])):
+            if sel:
+                mallas[nuevo] = _malla_de(nuevo, sel); grupo_de[nuevo] = g
     # familias → piezas
     fams = {}
     for nom, me in mallas.items():
         fams.setdefault((grupo_de[nom], familia(nom)), []).append((nom, me))
     unicas, copias = [], []          # unicas: [dict(pieza, grupo, familia, nombre)]; copias: entradas de piezas.json
-    por_clave = {}
+    por_clave = {}; fuera = 0
     for (grupo, fam), datos in sorted(fams.items()):
-        for p in sorted(_partir(datos, CERCA.get(fam)), key=lambda p: tuple(_np.round(_pivote(p["v"]), 2))):
+        t1 = time.time()
+        if fam in TRAMOS:
+            partes = _tramos(datos, *TRAMOS[fam])
+        else:
+            partes = _partir(datos, CERCA[fam] if fam in CERCA else TOQUE, entera=fam in ENTERAS)
+        for p in sorted(partes, key=lambda p: tuple(_np.round(_pivote(p["v"]), 2))):
+            lo, hi = p["v"].min(0), p["v"].max(0)
+            if hi[1] < CORTE_Y - ORIGEN[1]:              # entera al sur de la verja (faroles del camino que ya no está)
+                fuera += 1; continue
             k = _clave(p); hallada = None
             for u in por_clave.get(k, []):
                 r = _encaja(u["pieza"], p)
@@ -564,27 +697,24 @@ def exportar_piezas(salida_piezas):
                 u = dict(pieza=p, grupo=grupo, familia=fam, n=0); unicas.append(u); por_clave.setdefault(k, []).append(u)
                 hallada = (u, (0.0, False))
             u, (giro, espejo) = hallada; u["n"] += 1
-            lo, hi = p["v"].min(0), p["v"].max(0)
             copias.append(dict(u=u, pos=[round(float(x), 4) for x in _pivote(p["v"])], giro=giro, espejo=espejo,
                                caja=[[round(float(x), 3) for x in lo], [round(float(x), 3) for x in hi]], objetos=p["objetos"]))
-    # nombres: SM_Hotel_<familia>[_NN] (sin el prefijo HOT_/EXT_/CUB_)
+        if time.time() - t1 > 5:
+            print("TIEMPO %s %.0f s" % (fam, time.time() - t1))
+    # nombres: SM_Hotel_<familia>[_NN] (sin el prefijo HOT_/EXT_/CUB_/REA_)
     cuenta = {}
     for u in unicas:
         cuenta[(u["grupo"], u["familia"])] = cuenta.get((u["grupo"], u["familia"]), 0) + 1
     vistos = {}
     for u in unicas:
-        base = "SM_Hotel_" + _re2.sub(r"^(HOT|EXT|CUB)_", "", u["familia"])
+        base = "SM_Hotel_" + _re2.sub(r"^(HOT|EXT|CUB|REA)_", "", u["familia"])
         if cuenta[(u["grupo"], u["familia"])] > 1:
             vistos[base] = vistos.get(base, 0) + 1; base += "_%02d" % vistos[base]
         u["nombre"] = base
+    t1 = time.time()
     # exportar cada malla única: UV en metros sobre su posición real (la primera copia), luego al origen
     for u in unicas:
-        p = u["pieza"]; me = bpy.data.meshes.new(u["nombre"])
-        me.from_pydata([tuple(x) for x in p["v"]], [], p["f"])
-        for nm in p["mats"]:
-            me.materials.append(bpy.data.materials.get(nm) or mat_int(nm))
-        me.polygons.foreach_set("material_index", p["m"])
-        me.update()
+        p = u["pieza"]; me = _malla_de(u["nombre"], [p])
         uv_metros(me); u["ladrillo"] = uv_ladrillo_continuo(me)
         me.transform(_mu.Matrix.Translation([-x for x in _pivote(p["v"])]))
         ob = bpy.data.objects.new(u["nombre"], me); bpy.context.scene.collection.objects.link(ob)
@@ -594,12 +724,20 @@ def exportar_piezas(salida_piezas):
                                  apply_scale_options="FBX_SCALE_UNITS", object_types={"MESH"}, mesh_smooth_type="FACE",
                                  add_leaf_bones=False, bake_anim=False, axis_forward="-Z", axis_up="Y")
         bpy.data.objects.remove(ob, do_unlink=True)
+    print("TIEMPO exportar %d mallas %.0f s" % (len(unicas), time.time() - t1))
     for me in mallas.values():
         bpy.data.meshes.remove(me)
+    # id estable de cada copia (grupo/familia@posición): importar_hotel.py lo usa para respetar lo que se toque a mano
+    ids = {}
+    for c in copias:
+        i = "%s/%s@%.2f,%.2f,%.2f" % (c["u"]["grupo"], c["u"]["familia"], *c["pos"])
+        ids[i] = ids.get(i, 0) + 1
+        c["id"] = i if ids[i] == 1 else "%s#%d" % (i, ids[i])
     salida = dict(sustituye=sorted(MODULAR), mallas=[dict(nombre=u["nombre"], grupo=u["grupo"], familia=u["familia"], copias=u["n"])
                                                      for u in unicas],
-                  copias=[dict(malla=c["u"]["nombre"], grupo=c["u"]["grupo"], familia=c["u"]["familia"], pos=c["pos"],
-                               giro=c["giro"], espejo=c["espejo"], caja=c["caja"], objetos=c["objetos"]) for c in copias],
+                  copias=[dict(id=c["id"], malla=c["u"]["nombre"], grupo=c["u"]["grupo"], familia=c["u"]["familia"], pos=c["pos"],
+                               giro=c["giro"], espejo=c["espejo"], caja=c["caja"], objetos=c["objetos"],
+                               **({"escala": c["escala"]} if "escala" in c else {})) for c in copias],
                   solapes=[dict(adelanta=a, sobre=b, m2=round(m2, 3)) for (a, b), m2 in solapes])
     _json2.dump(salida, open(os.path.join(SALIDA, "piezas.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     por_grupo = {}
@@ -607,7 +745,7 @@ def exportar_piezas(salida_piezas):
         g = por_grupo.setdefault(c["u"]["grupo"], [0, set()]); g[0] += 1; g[1].add(c["u"]["nombre"])
     for g, (n, s) in sorted(por_grupo.items()):
         informe.append("Piezas %s: %d piezas, %d mallas distintas" % (g, n, len(s)))
-    informe.append("Piezas: %d piezas, %d mallas · solapes corregidos: %s" % (len(copias), len(unicas),
+    informe.append("Piezas: %d piezas, %d mallas (%d quitadas al sur de la verja) · solapes corregidos: %s" % (len(copias), len(unicas), fuera,
                    ", ".join("%s sobre %s (%.2f m²)" % (a, b, m) for (a, b), m in solapes[:12])))
 
 
@@ -634,6 +772,7 @@ for nombre, specs in GRUPOS.items():
     bpy.data.objects.remove(final, do_unlink=True)
 
 exportar_piezas(os.path.join(SALIDA, "Piezas"))
+exportar_arboles()
 for _n in MODULAR:                              # las mallas de grupo de antes ya no se usan
     if os.path.exists(os.path.join(SALIDA, _n + ".fbx")):
         os.remove(os.path.join(SALIDA, _n + ".fbx"))

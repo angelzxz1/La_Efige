@@ -11,9 +11,11 @@
 
 ## 0. Hecho hasta ahora
 - [x] **Hotel por piezas, como un lego** (6-XII). La estructura, la fachada, la cubierta, el porche, la torre, la escalinata y los tablones salen por piezas: 394 actores sueltos en `Oakhaven/Hotel/<Grupo>/<familia>`, con 170 mallas (`/Game/Efige/Hotel/Piezas/`); las piezas iguales comparten malla, giradas o en espejo (6 esquinas de sillares con 2 mallas; 106 ventanas con 19; 44 arcos con 5). Para cambiar todas las copias de una pieza, se cambia su malla; para una sola, se le pone otra al actor.
+- [x] **Todo el resto, también por piezas** (6-XII). La hiedra (213 matas), el jardín, los setos, la verja (en tramos de 15 barrotes: 39 tramos iguales con una malla), los faroles (uno solo, repetido: 8 del camino y 2 de la escalinata, otra malla), el césped y el realismo (cada bajante con su embudo y sus abrazaderas, cada canalón, cada cortina con su barra, cada chorretón…). En total 841 piezas y 481 mallas.
+- [x] **Lo tocado a mano se respeta** (6-XII). `importar_hotel.py` ya no machaca lo que se mueva, gire, escale, cambie de malla o borre en el editor (etiquetas `Pieza=` y `Puesta=` en cada actor; el registro es la nota `Hotel_Registro_piezas`). Para volver a lo de Blender: `importar_hotel.py colocar reiniciar`.
 - [x] **Parpadeo entre fachada y estructura** (6-XII). Las caras de objetos distintos que coincidían en el mismo plano (las jambas de piedra del portón con las de ladrillo, las buhardillas con su carpintería, las chimeneas con los muros…) se separan 4 mm al exportar (`separar_coplanares`); el marco siempre queda delante del vidrio.
 - [ ] **Muros por tramos.** Los muros de cada planta (`PB_Muros`, `P1_Muros`, `SO_Muros`) siguen siendo una pieza cada uno, porque en Blender son un solo sólido. Partirlos en tramos (entre esquinas y vanos) corta el ladrillo continuo; decidir si compensa.
-- [ ] **Rendimiento con 394 actores.** Con Nanite no debería notarse; si hiciera falta, las piezas repetidas pueden pasar a instancias (ISM) o a un HLOD sin perder la edición por piezas.
+- [ ] **Rendimiento con 841 actores.** Con Nanite no debería notarse; si hiciera falta, las piezas repetidas pueden pasar a instancias (ISM) o a un HLOD sin perder la edición por piezas.
 
 
 - [x] Modelo de Blender (plano v3) exportado en 13 mallas e importado con Nanite en `/Game/Efige/Hotel/Mallas` (`importar_hotel.py`). — 5-XII
@@ -145,7 +147,7 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 ## 7. Exterior del hotel
 
 - [ ] Glorieta de carruajes con la **fuente seca** de dos tazas.
-- [ ] **Árboles muertos** (Dead Tree de Fab) en el jardín.
+- [ ] **Árboles muertos** de Megascans (p. ej. la colección *Nordic Forest* de Quixel Bridge). Los de Blender ya no se exportan: sus 9 sitios están en `Fuentes_3D/Hotel/arboles.json` y en el nivel como marcadores (`Oakhaven/Hotel/Arboles_pendientes`, con la altura y la copa en las etiquetas).
 - [ ] Setos de boj seco: material y colisión (hoy sin colisión).
 - [ ] Verja y pilares: material de hierro; el portón de la verja (¿se abre?).
 - [ ] Rampa de carros y patio de carros.
