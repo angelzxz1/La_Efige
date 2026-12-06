@@ -52,7 +52,8 @@ COLOR_FIJO = {"HOT_Ladrillo_rojo_bandas_crema": "#8C3B2B"}   # el rojo del ladri
 FAB = "/Game/Fab/Megascans/Surfaces"
 TEXTURAS_FAB = {
     "HOT_Ladrillo_rojo_bandas_crema": dict(base=FAB + "/Brick_Wall_Worn_sexkaitb/Medium/sexkaitb_tier_2/Textures/T_sexkaitb_2K",
-                                           tamano=2.0, desaturacion=0.0, tinte=(1.0, 0.92, 0.9), brillo=1.0, rugosidad=1.0),
+                                           # 2,55 × 1,275 m (textura 2:1, 17 hiladas → 7,5 cm; ver HILADAS en blender_exportar_hotel.py)
+                                           tamano=2.55, proporcion=2.0, desaturacion=0.0, tinte=(1.0, 0.92, 0.9), brillo=1.0, rugosidad=1.0),
     "HOT_Pizarra": dict(base=FAB + "/Slate_Roof_tbjjcgor/Medium/tbjjcgor_tier_2/Textures/T_tbjjcgor_2K",
                         tamano=2.0, desaturacion=0.85, tinte=(0.92, 0.95, 1.0), brillo=0.8, rugosidad=1.0, humedad=0.35),
 }

@@ -196,12 +196,103 @@ def uv_metros(me):
 
 LADRILLO = "HOT_Ladrillo_rojo_bandas_crema"
 
+# ── HILADAS QUE CASAN CON DINTELES E IMPOSTAS ────────────────────────────────
+# La textura del ladrillo (Fab, Brick_Wall_Worn_sexkaitb, 2048×1024 px) tiene 17 hiladas en su alto. En Unreal se pone
+# a 2,55 × 1,275 m (importar_hotel.py: tamano 2,55, proporcion 2) → hilada de 7,5 cm, la del ladrillo inglés de la época
+# (9 × 3 pulgadas con su junta). Las juntas horizontales están en la fila 30 + k·60,24 px de la imagen.
+# En vez de V = altura, V = hiladas(z): una función a trozos que lleva cada altura importante del ladrillo (donde
+# empieza o acaba: dinteles, alféizares, impostas, zócalo, alero) a una junta. Entre dos alturas, la hilada se estira o
+# encoge lo justo para que quepa un número entero (como hace el albañil con el grueso de la junta); como mucho un 5 %.
+# Se elige la cadena de alturas con más peso (metros de borde de ladrillo a esa altura) en la que todas caben.
+TEX_ALTO = 1.275                 # m que cubre el alto de la textura en Unreal
+TEX_HILADAS = 17
+HILADA = TEX_ALTO / TEX_HILADAS  # 0,075 m
+JUNTA_FILA = 30.0 / 1024         # fracción del alto de la imagen (desde arriba) donde está una junta
+# El importador de FBX de Unreal da la vuelta a la V (V_ue = 1 − V): la imagen avanza hacia arriba del muro; las juntas
+# caen en V ≡ 1 − JUNTA_FILA·TEX_ALTO (mód. HILADA).
+HILADA_FASE = (1.0 - JUNTA_FILA * TEX_ALTO) % HILADA
+ESTIRA_MAX = 0.05
+PESO_MIN = 0.6                   # m de borde: menos que esto no cuenta como altura importante
+_NUDOS = None                    # [(z, v)] — lo calcula calcular_hiladas(); None = V = z
+
+
+def calcular_hiladas(mallas):
+    """mallas: mallas del hotel (marco del hotel). Fija _NUDOS y devuelve un informe."""
+    import collections
+    global _NUDOS
+    peso = collections.defaultdict(float)
+    for me in mallas.values():
+        idx = {i for i, m in enumerate(me.materials) if m and m.name == LADRILLO}
+        if not idx:
+            continue
+        cuenta = collections.Counter()
+        for p in me.polygons:
+            if p.material_index in idx and abs(p.normal.z) < 0.3:
+                cuenta.update(p.edge_keys)
+        for (a, b), n in cuenta.items():
+            if n != 1:                                   # arista interior del paño: no marca nada
+                continue
+            va, vb = me.vertices[a].co, me.vertices[b].co
+            if abs(va.z - vb.z) > 0.002:
+                continue
+            peso[round((va.z + vb.z) / 2, 3)] += (va - vb).length
+    # alturas a menos de 1 cm, juntas (media pesada)
+    alturas = []
+    for z in sorted(peso):
+        if alturas and z - alturas[-1][0] / alturas[-1][1] < 0.01:
+            alturas[-1][0] += z * peso[z]; alturas[-1][1] += peso[z]
+        else:
+            alturas.append([z * peso[z], peso[z]])
+    alturas = [(zw / w, w) for zw, w in alturas if w >= PESO_MIN]
+    def cabe(a, b):
+        n = round((b - a) / HILADA)
+        return n >= 1 and abs((b - a) / (n * HILADA) - 1) <= ESTIRA_MAX
+    # la cadena de alturas (de abajo arriba, cada par seguido cabe) con más peso en total: programación dinámica
+    alturas.sort()
+    mejor, previa = [], []
+    for i, (z, w) in enumerate(alturas):
+        cand = [(mejor[j], j) for j in range(i) if cabe(alturas[j][0], z)]
+        m, j = max(cand) if cand else (0.0, None)
+        mejor.append(m + w); previa.append(j)
+    i = max(range(len(alturas)), key=lambda i: mejor[i]) if alturas else None
+    elegidas = []
+    while i is not None:
+        elegidas.append(alturas[i]); i = previa[i]
+    elegidas.sort()
+    dejadas = [a for a in alturas if a not in elegidas]
+    if not elegidas:
+        _NUDOS = None; return "hiladas: sin alturas"
+    z0 = elegidas[0][0]
+    v0 = HILADA_FASE + round((z0 - HILADA_FASE) / HILADA) * HILADA   # la junta más cercana a la primera altura
+    _NUDOS = [(z0, v0)]
+    for (za, _), (zb, _) in zip(elegidas, elegidas[1:]):
+        _NUDOS.append((zb, _NUDOS[-1][1] + round((zb - za) / HILADA) * HILADA))
+    estira = [((vb - va) / (zb - za) - 1) * 100 for (za, va), (zb, vb) in zip(_NUDOS, _NUDOS[1:])]
+    return ("hiladas de %.1f cm: %d alturas casan con una junta (%s); estiramiento entre %+.1f %% y %+.1f %%; "
+            "%d alturas no caben (%s)" % (HILADA * 100, len(elegidas), ", ".join("%.3f" % z for z, _ in elegidas),
+                                           min(estira or [0]), max(estira or [0]), len(dejadas),
+                                           ", ".join("%.3f (%.1f m)" % t for t in sorted(dejadas, key=lambda t: -t[1])[:8])))
+
+
+def hiladas(z):
+    """V del ladrillo para la altura z (m, marco del hotel)."""
+    if not _NUDOS:
+        return z
+    if z <= _NUDOS[0][0]:
+        return _NUDOS[0][1] + (z - _NUDOS[0][0])
+    if z >= _NUDOS[-1][0]:
+        return _NUDOS[-1][1] + (z - _NUDOS[-1][0])
+    for (za, va), (zb, vb) in zip(_NUDOS, _NUDOS[1:]):
+        if z <= zb:
+            return va + (z - za) * (vb - va) / (zb - za)
+
 
 def uv_ladrillo_continuo(me):
     """Sobre uv_metros: en las caras verticales de ladrillo, U sigue el muro y continúa al doblar las esquinas y al
     entrar en las jambas (las hiladas no se cortan). Cada plano de muro recibe un desplazamiento de U; los planos se
     enlazan por las aristas VERTICALES que comparten (árbol de máximo peso = longitud compartida). En un contorno
-    cerrado queda una costura: se deja en la esquina más al norte (la trasera). V = altura (m) sin tocar."""
+    cerrado queda una costura: se deja en la esquina más al norte (la trasera). V = hiladas(altura): las juntas casan
+    con dinteles, alféizares e impostas (ver HILADAS)."""
     import math
     idx = {i for i, m in enumerate(me.materials) if m and m.name == LADRILLO}
     if not idx or not me.uv_layers:
@@ -258,7 +349,7 @@ def uv_ladrillo_continuo(me):
         k = plano_de[p.index]; r = planos[k]["r"]
         for li in p.loop_indices:
             co = me.vertices[me.loops[li].vertex_index].co
-            uv[li].uv = (co.x * r[0] + co.y * r[1] + c[k], co.z)
+            uv[li].uv = (co.x * r[0] + co.y * r[1] + c[k], hiladas(co.z))
     return "%d caras de ladrillo, %d planos, %d enlaces, %d grupos" % (len(caras), len(planos), sum(len(v) for v in arbol.values()) // 2, grupos)
 
 
@@ -662,6 +753,7 @@ def exportar_piezas(salida_piezas):
     import time; t0 = time.time()
     solapes = separar_coplanares({n: me for n, me in mallas.items() if grupo_de[n] not in SIN_SOLAPES})
     print("TIEMPO solapes %.0f s" % (time.time() - t0))
+    informe.append(calcular_hiladas(mallas))
     # objetos que se reparten en dos (canalones / bajantes)
     for nom, (prueba, si, no) in DIVIDIR.items():
         if nom not in mallas:
