@@ -56,12 +56,19 @@ TEXTURAS_FAB = {
 _GRANITO = FAB + "/Gray_Granite_tgvgdiuv/Medium/tgvgdiuv_tier_2/Textures/T_tgvgdiuv_2K"
 _HIERRO = FAB + "/Rusty_Metal_vmghfhro/Medium/vmghfhro_tier_2/Textures/T_vmghfhro_2K"
 _PINTURA = FAB + "/Flaked_Paint_Wall_ub1meemn/Medium/ub1meemn_tier_2/Textures/T_ub1meemn_2K"
-# (Wooden Planks NO sirve: es un objeto 3D y su textura es un atlas que no se repite. La madera —tablones, escalera,
-#  forjados— sigue en color plano hasta que haya una superficie de tablas de Fab.)
+# (La «Wooden Planks» 3D, vkbhceaqx, NO sirve: su textura es un atlas que no se repite. Las de abajo sí son superficies.)
+_TABLONES = FAB + "/Wooden_Planks_ugtnbcko/Medium/ugtnbcko_tier_2/Textures/T_ugtnbcko_2K"          # 4×2 m, tablas en V
+_TABLAS = FAB + "/Wood_Planks_throbglfw/Medium/throbglfw_tier_2/Textures/T_throbglfw_2K"            # 2×2 m, tablas en V
+_ARENISCA = FAB + "/Rough_Sandstone_Rock_xfhsecm/Medium/xfhsecm_tier_2/Textures/T_xfhsecm_2K"
+_BALDOSA = FAB + "/Patterned_Floor_Tiles_ugcoeg0s/Medium/ugcoeg0s_tier_2/Textures/T_ugcoeg0s_2K"
+# Telas de ScansLibrary: color, normal y rugosidad sueltas (sin ORM) → Rugosidad_sola en el maestro.
+_TELA = "/Game/ScansLibrary/Fabric/C_%s/Texture/T_C_%s_"
+def _tela(n):
+    return {k: _TELA % (n, n) + suf for k, suf in (("Albedo", "Albedo"), ("Normal", "Normal"), ("ORD", "Roughness"))}
 _GRAVA = FAB + "/Gravel_Road_vgxidjt/Medium/vgxidjt_tier_2/Textures/T_vgxidjt_2K"
 _TIERRA = FAB + "/Gravel_Ground_vi0maebg/Medium/vi0maebg_tier_2/Textures/T_vi0maebg_2K"
 for _n, _f in {
-    "HOT_Piedra_clara":          dict(base=_GRANITO, lum=0.144, tamano=1.0, desaturacion=1.0, normal=0.6),
+    "HOT_Piedra_clara":          dict(base=_ARENISCA, lum=0.100, tamano=1.0, desaturacion=1.0, normal=0.3),   # piedra labrada: poco relieve
     "HOT_Zocalo_almohadillado":  dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0),
     "HOT_Granito_pulido":        dict(base=_GRANITO, lum=0.144, tamano=1.0, desaturacion=1.0, rugosidad=0.45, normal=0.3),
     "HOT_Losas_de_piedra":       dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0, humedad=0.3),
@@ -70,6 +77,15 @@ for _n, _f in {
     "Puerta_cerrada":            dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=0.8),
     "Enjalbegada":               dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
     "HOT_Grava":                 dict(base=_GRAVA, lum=0.178, tamano=2.0, desaturacion=1.0),
+    "HOT_Tablones_viejos":       dict(base=_TABLONES, lum=0.104, tamano=4.0, proporcion=2.0, desaturacion=0.9),
+    "Clavada_tapiada":           dict(base=_TABLONES, lum=0.104, tamano=4.0, proporcion=2.0, desaturacion=0.9),
+    "Escalera":                  dict(base=_TABLAS, lum=0.140, tamano=2.0, desaturacion=0.6),
+    "Forjado":                   dict(base=_TABLAS, lum=0.140, tamano=2.0, desaturacion=0.6),
+    "HOT_Baldosa_del_porche":    dict(base=_BALDOSA, lum=0.172, tamano=2.0, desaturacion=0.88),
+    "REA_Cortina_terciopelo":    dict(texs=_tela("Red_Velvet_Fabric_wXugVQ"), lum=(0.087, 0.007, 0.010), tamano=0.5,
+                                      desaturacion=0.0, rugosidad_sola=True),       # granate: color pleno permitido
+    "REA_Sabanas_polvo":         dict(texs=_tela("White_Gray_Linen_Fabric_yqNfTr"), lum=0.443, tamano=0.5,
+                                      desaturacion=1.0, rugosidad_sola=True),
     "HOT_Tierra":                dict(base=_TIERRA, lum=0.103, tamano=2.0, desaturacion=1.0),
 }.items():
     TEXTURAS_FAB[_n] = _f
@@ -214,13 +230,37 @@ def colocar(nombres):
     unreal.log("Oakhaven · hotel: colocados %d actores en %s" % (len(nombres), CARPETA))
 
 
+# Latón: MI_Brass_dim de RealMaterials (procedural, tres capas; no es Megascans ni va por el maestro de Oakhaven).
+# La instancia del hotel pasa a ser hija suya; es interior, fuera de la regla del 12 %.
+LATON = {"REA_Laton": "/Game/RealMaterials/Materials/MI_Brass_dim"}
+
+
+def laton():
+    MEL = unreal.MaterialEditingLibrary
+    for nombre, padre in LATON.items():
+        ruta = "%s/MI_Hotel_%s" % (MATS, nombre)
+        mi, p = unreal.load_asset(ruta), unreal.load_asset(padre)
+        if mi is None or p is None:
+            unreal.log_warning("Oakhaven · hotel: falta %s o %s" % (ruta, padre)); continue
+        MEL.clear_all_material_instance_parameters(mi)
+        mi.set_editor_property("parent", p)
+        MEL.update_material_instance(mi)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
+        unreal.log("Oakhaven · hotel: %s con %s" % (nombre, padre.split("/")[-1]))
+
+
 def texturas_fab():
     """Pone las texturas de Megascans en las instancias del hotel que ya las tienen descargadas."""
     MEL = unreal.MaterialEditingLibrary
     for nombre, f in TEXTURAS_FAB.items():
-        texs = {k: unreal.load_asset(f["base"] + suf) for k, suf in (("Albedo", "_B"), ("Normal", "_N"), ("ORD", "_ORM"))}
+        rutas = f.get("texs") or {k: f["base"] + suf for k, suf in (("Albedo", "_B"), ("Normal", "_N"), ("ORD", "_ORM"))}
+        texs = {k: unreal.load_asset(r) for k, r in rutas.items()}
         if not all(texs.values()):
-            unreal.log_warning("Oakhaven · hotel: faltan texturas de %s (%s)" % (nombre, f["base"])); continue
+            unreal.log_warning("Oakhaven · hotel: faltan texturas de %s (%s)" % (nombre, rutas)); continue
+        if f.get("rugosidad_sola") and texs["ORD"].get_editor_property("srgb"):     # la rugosidad es un dato, no un color
+            texs["ORD"].set_editor_property("srgb", False)
+            texs["ORD"].set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+            EAL.save_asset(texs["ORD"].get_path_name().split(".")[0], only_if_is_dirty=False)
         for k, t in texs.items():
             unreal.log("Oakhaven · hotel: %s %s srgb=%s compresión=%s virtual=%s" % (nombre, k, t.get_editor_property("srgb"),
                        t.get_editor_property("compression_settings"), t.get_editor_property("virtual_texture_streaming")))
@@ -236,8 +276,11 @@ def texturas_fab():
         MEL.set_material_instance_static_switch_parameter_value(mi, "Proyeccion_mundo", False)   # UV en metros, no triplanar
         MEL.set_material_instance_scalar_parameter_value(mi, "Tiling", 1.0 / f["tamano"])
         MEL.set_material_instance_scalar_parameter_value(mi, "Tamano_mundo_m", f["tamano"])        # por si se vuelve al triplanar
+        MEL.set_material_instance_scalar_parameter_value(mi, "Proporcion", f.get("proporcion", 1.0))
+        MEL.set_material_instance_static_switch_parameter_value(mi, "Rugosidad_sola", bool(f.get("rugosidad_sola")))
         if "lum" in f:                                                   # tinte desde el color de Blender (paleta)
-            t_ = [c / f["lum"] for c in tinte(nombre, colores[nombre]["color"])]
+            lum = f["lum"] if isinstance(f["lum"], tuple) else (f["lum"],) * 3    # (r, g, b): por canal, para telas teñidas
+            t_ = [c / l for c, l in zip(tinte(nombre, colores[nombre]["color"]), lum)]
         else:
             t_ = list(f["tinte"])
         MEL.set_material_instance_scalar_parameter_value(mi, "Desaturacion", f["desaturacion"])
@@ -256,10 +299,12 @@ colores = json.load(open(os.path.join(FUENTES, "materiales.json"), encoding="utf
 colores.pop("REA_Niebla", None)
 if modo == "fab":
     texturas_fab()
+    laton()
     raise SystemExit
 if modo == "colores":
     instancias(colores, recolorear=True)
     texturas_fab()                      # las que tienen Megascans no se quedan con el color plano
+    laton()
     unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
     raise SystemExit
 if modo == "colocar":
@@ -267,5 +312,6 @@ if modo == "colocar":
 else:
     instancias(colores)
     texturas_fab()
+    laton()
     nombres = importar_mallas()
 colocar(nombres)

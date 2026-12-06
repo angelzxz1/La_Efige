@@ -7,7 +7,7 @@ Fab deja cada descarga en %LOCALAPPDATA%/Temp/FabLibrary/<id de la ficha>/<nombr
 y ajusta cada textura (B: sRGB; N: Normalmap; ORM: Masks, lineal). Content/Fab no se versiona: después,
 apunta la ruta_ue en 10 Unreal/Fab/fab_manifiesto.json.
 
-Ejecutar en el editor:  py ".../Scripts/importar_fab_cache.py"   (se puede repetir: reemplaza)
+Ejecutar en el editor:  py ".../Scripts/importar_fab_cache.py" [clave …]   (se puede repetir: reemplaza)
 """
 import os, glob, unreal
 
@@ -21,11 +21,22 @@ SUPERFICIES = {           # nombre en la caché → carpeta en Unreal
     "gravel_road_vgxidjt": "Gravel_Road_vgxidjt",
     "gravel_ground_vi0maebg": "Gravel_Ground_vi0maebg",
     "weathered_wood_slate_roof_sjelciga": "Weathered_Wood_Slate_Roof_sjelciga",
+    # 6-XII (Fase 1b del hotel)
+    "wooden_planks_ugtnbcko": "Wooden_Planks_ugtnbcko",
+    "wood_planks_throbglfw": "Wood_Planks_throbglfw",
+    "rough_sandstone_rock_xfhsecm": "Rough_Sandstone_Rock_xfhsecm",
+    "patterned_floor_tiles_ugcoeg0s": "Patterned_Floor_Tiles_ugcoeg0s",
+    "old_decorative_wallpaper_uf2vbflaw": "Old_Decorative_Wallpaper_uf2vbflaw",
+    "dirty_floor_tiles_vdckbav": "Dirty_Floor_Tiles_vdckbav",
 }
 EAL = unreal.EditorAssetLibrary
 
 hechas = []
+import sys
+SOLO = set(sys.argv[1:])                     # py importar_fab_cache.py clave1 clave2 … (sin nada: todas)
 for clave, carpeta in SUPERFICIES.items():
+    if SOLO and clave not in SOLO:
+        continue
     pngs = glob.glob(os.path.join(CACHE, "*", clave + "*_extracted", "Textures", "*_2K_*.png"))
     pngs = [p for p in pngs if os.path.basename(p).rsplit("_", 1)[1][:-4] in ("B", "N", "ORM")]
     if len(pngs) != 3:
@@ -57,4 +68,4 @@ for clave, carpeta in SUPERFICIES.items():
         EAL.save_asset(ruta, only_if_is_dirty=False)
     hechas.append("%s/%s" % (RAIZ, carpeta))
     unreal.log("Oakhaven · Fab: importada %s/%s" % (RAIZ, carpeta))
-unreal.log("Oakhaven · Fab: %d de %d superficies importadas" % (len(hechas), len(SUPERFICIES)))
+unreal.log("Oakhaven · Fab: %d superficies importadas" % len(hechas))

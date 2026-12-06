@@ -7,7 +7,9 @@ Todos los Megascans se usan a través de una instancia de este material, nunca c
     hotel, verde de los invernaderos y del huerto) bajan este valor en su instancia.
   · Tinte y Brillo: empujan el color hacia los hex de 01_paletas.png; el suelo nunca más claro que el cielo.
   · Humedad (0–1): oscurece y quita rugosidad (pizarra mojada, piedra tras la lluvia).
-  · Tiling: repeticiones por unidad de UV.
+  · Tiling: repeticiones por unidad de UV (en U). Proporcion: ancho/alto de la textura en metros, para las que no son
+    cuadradas (4×2 m → 2): la V se repite Tiling × Proporcion.
+  · Rugosidad_sola (interruptor estático): la textura ORD es sólo rugosidad en gris (telas): rugosidad = R, sin oclusión.
   · Proyeccion_mundo (interruptor estático) y Tamano_mundo_m: para mallas sin UV la textura se proyecta desde el
     mundo por los tres ejes (triplanar); una repetición cubre Tamano_mundo_m metros. El hotel ya no lo usa: trae
     UV0 en metros desde Blender y va por UV con Tiling = 1 / metros por repetición.
@@ -100,9 +102,9 @@ def construir():
     def constante(v, px, py):
         n = nodo(unreal.MaterialExpressionConstant, px, py); n.set_editor_property("r", v); return n
 
-    def interruptor(si, no, px, py):
+    def interruptor(si, no, px, py, nombre="Proyeccion_mundo"):
         n = nodo(unreal.MaterialExpressionStaticSwitchParameter, px, py)
-        n.set_editor_property("parameter_name", "Proyeccion_mundo")
+        n.set_editor_property("parameter_name", nombre)
         n.set_editor_property("default_value", False)
         n.set_editor_property("group", "Superficie")
         con(si, "", n, "True"); con(no, "", n, "False")
@@ -111,7 +113,9 @@ def construir():
     # ── Coordenadas: UV × Tiling, o proyección desde el mundo (triplanar) para mallas sin UV (el hotel de Blender)
     uv = nodo(unreal.MaterialExpressionTextureCoordinate, x - 1600, 0)
     tiling = escalar("Tiling", 1.0, x - 1600, 120, "Superficie")
-    uvt = op(unreal.MaterialExpressionMultiply, uv, tiling, x - 1400, 40)
+    prop = escalar("Proporcion", 1.0, x - 1600, 220, "Superficie")        # ancho/alto de la textura en metros (4×2 m → 2)
+    tilv = op(unreal.MaterialExpressionMultiply, tiling, prop, x - 1500, 200)
+    uvt = op(unreal.MaterialExpressionMultiply, uv, unir(tiling, tilv, x - 1450, 140), x - 1400, 40)
 
     wp = nodo(unreal.MaterialExpressionWorldPosition, x - 1800, 400)
     tam = escalar("Tamano_mundo_m", 2.0, x - 1800, 520, "Superficie")      # metros que cubre una repetición
@@ -176,11 +180,14 @@ def construir():
 
     # Rugosidad: ORD.G × multiplicador, y la humedad la baja hasta 0,15
     rmul = escalar("Rugosidad", 1.0, x + 600, 2400, "Superficie")
-    rug = op(unreal.MaterialExpressionMultiply, mascara(ord_, "g", x + 450, 2250), rmul, x + 800, 2300)
+    # Rugosidad_sola: la textura «ORD» es sólo rugosidad en gris (telas de ScansLibrary): rugosidad = R y sin oclusión
+    rsrc = interruptor(mascara(ord_, "r", x + 300, 2450), mascara(ord_, "g", x + 300, 2250), x + 450, 2300, "Rugosidad_sola")
+    rug = op(unreal.MaterialExpressionMultiply, rsrc, rmul, x + 800, 2300)
     rfin = nodo(unreal.MaterialExpressionLinearInterpolate, x + 1000, 2300)
     con(rug, "", rfin, "A"); con(constante(0.15, x + 800, 2450), "", rfin, "B"); con(humedad, "", rfin, "Alpha")
     MEL.connect_material_property(rfin, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    MEL.connect_material_property(mascara(ord_, "r", x + 450, 2150), "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    ao = interruptor(constante(1.0, x + 300, 2100), mascara(ord_, "r", x + 300, 2150), x + 450, 2150, "Rugosidad_sola")
+    MEL.connect_material_property(ao, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
 
     # Normal. UV: lerp(plano, textura, intensidad) en espacio tangente.
     fnor = escalar("Intensidad_normal", 1.0, x + 300, 1000, "Superficie")

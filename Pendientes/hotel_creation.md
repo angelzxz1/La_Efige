@@ -24,7 +24,7 @@
 - [x] **UV automáticas en las mallas de Blender** (6-XII-2026). `blender_exportar_hotel.py` (uv_metros) proyecta en caja a escala real (1 UV = 1 m) en todas las mallas del hotel y en las hojas de puerta (en el marco de la hoja: la veta gira con ella). Precisión completa de UV en Unreal. Ladrillo y pizarra pasan de triplanar a UV (Tiling 0,5 = 2 m por repetición): una lectura por textura en vez de tres. Decidido con el autor: UV automáticas + UV a mano sólo en las piezas de cerca.
 - [x] **Ladrillo continuo** (6-XII-2026). `uv_ladrillo_continuo` en `blender_exportar_hotel.py`: en todo el ladrillo del hotel (muros de las dos plantas, torre, porche, chimeneas, buhardillas) las hiladas doblan las esquinas y entran en las jambas sin cortarse; la única costura de cada contorno queda en la esquina más al norte (la trasera). Se rehace solo al reexportar.
 - [ ] **Hiladas a la altura de dinteles e impostas.** El UV sólo puede fijar una altura; para que todas casen, las alturas del modelo tendrían que ser múltiplos de la hilada de la textura de Fab. Mirarlo cuando se cierre el modelo.
-- [ ] **UV de detalle.** Revisado el 6-XII con las texturas nuevas: granito, pintura desconchada, metal oxidado y grava no tienen dirección, así que la UV automática en metros les basta (comprobado en el porche y la esquina suroeste). Sólo hará falta UV a mano cuando llegue una textura con dirección: **madera** (veta de suelos, escalera, tablones) y una ***trim sheet*** para molduras y cornisas (no están en `14-fab-lista-de-compra.md`).
+- [ ] **UV de detalle.** Revisado el 6-XII: granito, arenisca, pintura, metal, grava y telas no tienen dirección; la UV automática en metros les basta. La madera (Wooden Planks y Wood Planks) tiene las tablas a lo largo de V: en muros van en vertical y en suelos hacia el norte. Revisar sala por sala cuando se amueble (en algunas el suelo debería ir este-oeste) y en la escalera (las tablas, a lo largo del peldaño). Molduras: `SICKA_MouldingSet` (3D, con UV propias) en lugar de una *trim sheet*.
 - [ ] **Bandas crema del ladrillo.** Se perdieron al poner el ladrillo de Megascans. Repintarlas en el material (una banda cada 1,20 m) o con una malla de banda en la fachada.
 - [ ] **Suelos reales por sala.** Hoy son los forjados en color plano. Hacen falta: madera (habitaciones, salones), baldosa hidráulica (vestíbulo, porche), piedra (cocina, office, sótano), ladrillo/tierra (carbonera, bodega).
 - [ ] **Techos** de cada planta, con molduras en vestíbulo, comedor y salones.
@@ -47,19 +47,19 @@
 
 Instancias que siguen en **color plano** y lo que les toca (ver `14-fab-lista-de-compra.md`):
 
-- [~] `HOT_Piedra_clara` — **Gray Granite**, desaturado y teñido con el crema de Blender, 1 m por repetición (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`). Provisional: el grano de granito se nota; lo ideal es una caliza o arenisca clara (añadir a la lista de compra). La Kinnekulle Limestone descargada con Bridge no sirve (es rojiza, sin normal y empaquetada para otra ruta).
+- [x] `HOT_Piedra_clara` — **Rough Sandstone Rock**, desaturada y teñida con el crema de Blender, 1 m por repetición, normal al 30 % (piedra labrada) (6-XII, `importar_hotel.py fab`). Sustituye al granito provisional.
 - [x] `HOT_Pintura_verde_oscuro` — **Flaked Paint Wall** teñido de verde oscuro (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`).
 - [x] `HOT_Hierro_forjado` — **Rusty Metal**, desaturado al 90 % (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`).
 - [x] `HOT_Granito_pulido` — **Gray Granite**, rugosidad 0,45 (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`). También `HOT_Zocalo_almohadillado`.
-- [ ] `HOT_Baldosa_del_porche` — baldosa hidráulica (también el vestíbulo).
+- [x] `HOT_Baldosa_del_porche` — **Patterned Floor Tiles**, desaturación 0,88 (6-XII, `importar_hotel.py fab`). Falta llevarla al vestíbulo (hoy su suelo es `Forjado`).
 - [x] `HOT_Losas_de_piedra` — **Gray Granite** con humedad 0,3 (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`).
 - [x] `HOT_Grava` — **Gravel Road** (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`). `HOT_Tierra` → **Gravel Ground**.
-- [ ] `HOT_Tablones_viejos` — tablones de las ventanas tapiadas. **Falta una superficie de tablas de Fab:** la *Wooden Planks* descargada es un objeto 3D y su textura es un atlas que no se repite (probada y quitada el 6-XII). Lo mismo para `Clavada_tapiada`, `Escalera` y `Forjado`.
+- [x] `HOT_Tablones_viejos` y `Clavada_tapiada` — **Wooden Planks** (superficie de 4×2 m, `Proporcion` 2) (6-XII, `importar_hotel.py fab`). `Escalera` y `Forjado` → **Wood Planks** (2×2 m). La «Wooden Planks» 3D (`vkbhceaqx`) se descartó: es un atlas.
 - [ ] `HOT_Hiedra_seca`, `HOT_Seto_muerto`, `HOT_Cesped_muerto`, `HOT_Tierra`, `HOT_Corteza` — vegetación muerta.
-- [ ] `HOT_Letras_doradas` — el rótulo GRAND HOTEL HEINRICH (metal dorado gastado; ¿cuenta como color pleno? ❓ DECIDIR).
+- [ ] `HOT_Letras_doradas` — el rótulo GRAND HOTEL HEINRICH (metal dorado gastado; ¿cuenta como color pleno? ❓ DECIDIR). **No está en Unreal:** las letras son objetos de texto de Blender y la exportación los salta. Hay que convertirlas en malla en Blender. Material: el latón de RealMaterials (`MI_Brass_dim`) teñido hacia `#C9A752`.
 - [ ] `HOT_Esfera_del_reloj` — las tres esferas paradas a las **5:54**.
-- [ ] `Forjado`, `Escalera`, `Puerta_cerrada`, `Clavada_tapiada`, `Enjalbegada` — materiales de trabajo del blockout; sustituirlos por los reales. Provisional desde el 6-XII: `Puerta_cerrada` y `Enjalbegada` con **Flaked Paint Wall**; la madera, en color plano (ver `HOT_Tablones_viejos`).
-- [ ] Interiores: papel pintado, yeso húmedo, madera de suelo, sábanas, terciopelo (`REA_Cortina_terciopelo`, color pleno permitido).
+- [~] `Forjado`, `Escalera`, `Puerta_cerrada`, `Clavada_tapiada`, `Enjalbegada` — materiales de trabajo del blockout. Provisionales desde el 6-XII: madera de Fab en forjados, escalera y puertas clavadas; **Flaked Paint Wall** en `Puerta_cerrada` y `Enjalbegada`. Cuando haya suelos reales por sala (§1), cada sala con el suyo.
+- [~] Interiores. Hecho el 6-XII: sábanas (`REA_Sabanas_polvo` → **White Gray Linen**, teñido `#878174`), cortinas (`REA_Cortina_terciopelo` → **Red Velvet**, granate `#4C1D1B`, color pleno) y latón (`REA_Laton` → `MI_Brass_dim` de RealMaterials). Importados pero sin sitio todavía, porque las paredes interiores aún son de ladrillo y los suelos son forjados: **Old Decorative Wallpaper** (papel pintado) y **Dirty Floor Tiles** (cocina y office). Falta el yeso húmedo.
 - [ ] **Desconchones, manchas de humedad y hollín** (decals) en las alas selladas.
 - [ ] Revisar la **paleta**: saturación ≤ 12 % fuera, salvo ladrillo, farol y terciopelo; el suelo nunca más claro que el cielo.
 
