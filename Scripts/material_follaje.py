@@ -5,7 +5,8 @@ Hermano de M_Oakhaven_Superficie para las plantas de Megascans (hojas con recort
 Las plantas de Megascans se usan siempre a través de una instancia de éste, nunca con su material original (M_MS_Foliage).
   · Enmascarado (recorte por la opacidad), dos caras, modelo de sombreado «Two Sided Foliage» (la luz pasa la hoja).
   · Paleta, como en el de superficie: Desaturacion (0–1, exteriores ≤ 12 % → por defecto 0,85), Tinte, Brillo.
-    La hiedra seca de las alas muertas: Desaturacion 1 y Tinte pardo (importar_hotel.py, hiedra_fab).
+    Tinte_2, Variacion_mata, Variacion_hoja: cada hoja toma un color al azar entre Tinte y Tinte_2 (por defecto, sólo Tinte).
+    La hiedra seca de las alas muertas: Desaturacion 1 y otoño, óxido y ocre (importar_hotel.py, hiedra_material).
   · Translucidez (0–1): cuánta luz deja pasar la hoja (color del dorso = color de la hoja × ORT.B × Translucidez).
   · Rugosidad (multiplicador) e Intensidad_normal.
   · Recorte (0–1): umbral de la opacidad.
@@ -60,6 +61,10 @@ def construir():
             con(b, sb, n, "B")
         return n
 
+    def uno(clase, a, px, py):                        # nodo de una sola entrada (Sine, Frac, Floor…)
+        n = nodo(clase, px, py); con(a, "", n, "")
+        return n
+
     def textura(nombre, defecto, px, py, tipo):
         n = nodo(unreal.MaterialExpressionTextureSampleParameter2D, px, py)
         n.set_editor_property("parameter_name", nombre)
@@ -79,7 +84,38 @@ def construir():
     tinte = nodo(unreal.MaterialExpressionVectorParameter, x + 400, -800)
     tinte.set_editor_property("parameter_name", "Tinte"); tinte.set_editor_property("group", "Paleta")
     tinte.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
-    col = op(unreal.MaterialExpressionMultiply, des, tinte, x + 650, -700)
+    # Segundo tinte (Tinte_2) mezclado al azar con Tinte: por mata (Variacion_mata, según dónde está el actor) y por hoja
+    # (Variacion_hoja, según la zona de la textura). Con las dos a 0 (por defecto) queda sólo Tinte.
+    tinte2 = nodo(unreal.MaterialExpressionVectorParameter, x + 400, -1000)
+    tinte2.set_editor_property("parameter_name", "Tinte_2"); tinte2.set_editor_property("group", "Paleta")
+    tinte2.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+
+    def azar(entrada, semilla, px, py):              # frac(sin(dot(entrada, semilla)) · 43758,55): un número 0–1
+        c = nodo(unreal.MaterialExpressionConstant3Vector if len(semilla) == 3 else unreal.MaterialExpressionConstant2Vector, px, py)
+        if len(semilla) == 3:
+            c.set_editor_property("constant", unreal.LinearColor(semilla[0], semilla[1], semilla[2], 1))
+        else:
+            c.set_editor_property("r", semilla[0]); c.set_editor_property("g", semilla[1])
+        d = op(unreal.MaterialExpressionDotProduct, entrada, c, px + 150, py)
+        s = uno(unreal.MaterialExpressionSine, d, px + 300, py)
+        mu = nodo(unreal.MaterialExpressionMultiply, px + 450, py); con(s, "", mu, "A"); mu.set_editor_property("const_b", 43758.5453)
+        return uno(unreal.MaterialExpressionFrac, mu, px + 600, py)
+
+    pos = nodo(unreal.MaterialExpressionObjectPositionWS, x - 600, -1300)
+    pos_m = nodo(unreal.MaterialExpressionMultiply, x - 450, -1300); con(pos, "", pos_m, "A"); pos_m.set_editor_property("const_b", 0.01)
+    a_mata = azar(pos_m, (12.9898, 78.233, 37.719), x - 300, -1300)
+    uv = nodo(unreal.MaterialExpressionTextureCoordinate, x - 600, -1150)
+    uv_m = nodo(unreal.MaterialExpressionMultiply, x - 450, -1150); con(uv, "", uv_m, "A"); uv_m.set_editor_property("const_b", 8.0)
+    uv_f = uno(unreal.MaterialExpressionFloor, uv_m, x - 350, -1150)
+    a_hoja = azar(uv_f, (12.9898, 78.233), x - 300, -1150)
+    mezcla = op(unreal.MaterialExpressionAdd,
+                op(unreal.MaterialExpressionMultiply, a_mata, escalar("Variacion_mata", 0.0, x + 300, -1250, "Paleta"), x + 450, -1300),
+                op(unreal.MaterialExpressionMultiply, a_hoja, escalar("Variacion_hoja", 0.0, x + 300, -1100, "Paleta"), x + 450, -1150),
+                x + 600, -1250)
+    mezcla = uno(unreal.MaterialExpressionFrac, mezcla, x + 750, -1250)
+    tintes = nodo(unreal.MaterialExpressionLinearInterpolate, x + 550, -900)
+    con(tinte, "", tintes, "A"); con(tinte2, "", tintes, "B"); con(mezcla, "", tintes, "Alpha")
+    col = op(unreal.MaterialExpressionMultiply, des, tintes, x + 650, -700)
     col = op(unreal.MaterialExpressionMultiply, col, escalar("Brillo", 1.0, x + 650, -550, "Paleta"), x + 850, -650)
     MEL.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
 

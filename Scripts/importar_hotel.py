@@ -8,6 +8,7 @@ Luego, en el editor:   py ".../Scripts/importar_hotel.py"            (importa, c
                        py ".../Scripts/importar_hotel.py" colores    (vuelve a teñir las instancias con materiales.json)
                        py ".../Scripts/importar_hotel.py" fab        (pone las texturas de Megascans de TEXTURAS_FAB;
                                                                       antes, importar_fab_cache.py si vienen de la caché)
+                       py ".../Scripts/importar_hotel.py" hiedra     (sólo el material de la hiedra: HIEDRA_OTONO…)
 Todo el hotel llega POR PIEZAS (piezas.json; ver colocar_piezas): un actor por pieza, las piezas iguales comparten
 malla. Lo que se mueva, gire, escale, cambie de malla o borre a mano en el editor se respeta al volver a ejecutar
 (ver «LO TOCADO A MANO SE RESPETA»). Los árboles muertos de Blender no vienen: arboles.json deja un marcador
@@ -360,7 +361,8 @@ def leer_arboles():
 # cara afuera, con un giro y un tamaño al azar (semilla fija: siempre salen igual) y la mitad en espejo.
 # Las mallas de Fab no se tocan: se copian a /Game/Efige/Hotel/Hiedra (SM_Hiedra_Quixel_<A…I>) sólo con el LOD0, con
 # Nanite (el LOD3 de Quixel son tarjetas para otra textura: manchas negras de lejos) y con MI_Hotel_Hiedra_Quixel, hija de
-# M_Oakhaven_Follaje (material_follaje.py). Seca: sin color (Desaturacion 1) y teñida con el color de la hiedra de Blender.
+# M_Oakhaven_Follaje (material_follaje.py). Seca, de otoño: sin el verde de Quixel (Desaturacion 1) y cada hoja teñida al
+# azar de óxido u ocre (HIEDRA_OTONO).
 # Fab importa la hoja sin opacidad (T_rkEit_2K_B); la que la lleva en el alfa (T_rkEit_2K_B-O) se importa de
 # Fuentes_3D/Hotel/Hiedra_Quixel.
 HIEDRA_FAB = "/Game/Fab/Megascans/Plants/English_Ivy_rkEit/Medium/rkEit_tier_2"
@@ -370,6 +372,24 @@ HIEDRA_MALLAS = "/Game/Efige/Hotel/Hiedra"
 FOLLAJE = "/Game/Efige/Materiales/M_Oakhaven_Follaje"
 HIEDRA_LUM = 0.196                  # luminancia lineal media de la hoja (T_rkEit_2K_B-O, píxeles opacos)
 HIEDRA_SEMILLA = 7
+# Otoño (decisión del autor, 7-XII): hojas óxido y ocre. EXCEPCIÓN a la paleta de exteriores (≤ 12 %): la hiedra de las
+# alas muertas va al 25 %, más apagada que los colores plenos (con 12 % se veía gris junto al ladrillo).
+HIEDRA_OTONO = (14.0, 36.0)         # tonos (grados): óxido, ocre
+HIEDRA_SAT = 0.25
+HIEDRA_LUM_HOJA = 0.13              # luminancia lineal media de la hoja (más clara que el muro en sombra, menos que el cielo)
+
+
+def _color_hoja(tono):
+    """Color lineal de tono `tono`, saturación HIEDRA_SAT (HSV en sRGB) y luminancia HIEDRA_LUM_HOJA."""
+    lo, hi = 0.0, 1.0
+    for _ in range(40):
+        v = (lo + hi) / 2
+        lin = [srgb_a_lin(c) for c in colorsys.hsv_to_rgb(tono / 360, HIEDRA_SAT, v)]
+        if 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] < HIEDRA_LUM_HOJA:
+            lo = v
+        else:
+            hi = v
+    return lin
 
 
 def hiedra_material():
@@ -392,8 +412,12 @@ def hiedra_material():
     mi.set_editor_property("parent", padre)
     for k, tx in texs.items():
         MEL.set_material_instance_texture_parameter_value(mi, k, tx)
-    r, g, b = [c / HIEDRA_LUM for c in tinte("HOT_Hiedra_seca", colores["HOT_Hiedra_seca"]["color"])]
-    MEL.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(r, g, b, 1))
+    for param, tono in zip(("Tinte", "Tinte_2"), HIEDRA_OTONO):     # otoño: cada hoja, al azar entre los dos tonos
+        r, g, b = [c / HIEDRA_LUM for c in _color_hoja(tono)]
+        MEL.set_material_instance_vector_parameter_value(mi, param, unreal.LinearColor(r, g, b, 1))
+    MEL.set_material_instance_scalar_parameter_value(mi, "Variacion_mata", 1.0)
+    MEL.set_material_instance_scalar_parameter_value(mi, "Variacion_hoja", 1.0)
+    MEL.set_material_instance_scalar_parameter_value(mi, "Rugosidad", 1.5)          # mate: sin puntos blancos del cielo
     MEL.set_material_instance_scalar_parameter_value(mi, "Desaturacion", 1.0)
     MEL.set_material_instance_scalar_parameter_value(mi, "Translucidez", 0.35)
     MEL.set_material_instance_scalar_parameter_value(mi, "Recorte", 0.33)
@@ -743,6 +767,9 @@ if modo == "fab":
     texturas_fab()
     laton()
     planos()
+    raise SystemExit
+if modo == "hiedra":                    # sólo el material y las mallas de la hiedra de Quixel
+    hiedra_material()
     raise SystemExit
 if modo == "colores":
     instancias(colores, recolorear=True)
