@@ -320,9 +320,21 @@ LUZ = {
     "cielo_intensidad": 1.0,             # SkyLight (captura en tiempo real de la atmósfera gris)
     "niebla_color": (0.36, 0.37, 0.38),  # gris frío, saturación < 5 %
     "niebla_densidad": 0.035,
+    "niebla_caida": 0.2,                 # cuánto se aclara con la altura (antes 0,05: tapaba el cielo entero y no dejaba ver las nubes)
     "exposicion": 0.0,                   # sesgo de exposición manual (EV)
-    "suelo": (0.10, 0.10, 0.10),         # Landscape: siempre más oscuro que el cielo
+    "suelo": (0.10, 0.10, 0.10),         # Landscape: siempre más oscuro que el cielo (sólo si no hay MI_Oakhaven_Terreno)
+    # Nubes (volumétricas, material del motor m_SimpleVolumetricCloud): tapa gris con forma, sin claros de cielo azul.
+    "nubes_cobertura": 0.35,             # Cloud_GlobalCoverage (−1 despejado … 1 cubierto del todo)
+    "nubes_densidad": 0.012,             # Cloud_GlobalDensity
+    "nubes_albedo": (0.86, 0.93, 0.92),  # el gris verdoso de #9DA6A5 (saturación ~7 %)
+    "nubes_luz": 1.6,                    # cloud_scattered_luminance_scale de la luz: aclara sólo las nubes (con 4 lux, de abajo, se veían negras)
+    "nubes_escala": 160.0,               # Layout_CloudGlobalScale: tamaño de las formaciones (más = más grandes)
+    "nubes_viento": (0.0, 0.25, 0.0),    # Layout_WindControls: deriva lenta
+    "nubes_base_km": 0.9,                # altura de la base de la capa (km): nubes bajas, de tapa
+    "nubes_grosor_km": 2.5,
 }
+TERRENO = "/Game/Efige/Materiales/MI_Oakhaven_Terreno"     # Scripts/material_terreno.py
+NUBES = "/Game/Efige/Materiales/MI_Oakhaven_Nubes"
 
 def _prop(obj, nombres, valor):
     for n in nombres:
@@ -337,6 +349,25 @@ def _actor_luz(clase, nombre, loc=unreal.Vector(0, 0, 0), r=None):
     a = EAS.spawn_actor_from_class(clase, loc, r or rot())
     a.set_actor_label(nombre); a.set_folder_path(RAIZ + "/Luz"); a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
     return a
+
+def _material_nubes():
+    """MI_Oakhaven_Nubes: hija de la instancia de nubes del motor, con los valores de LUZ."""
+    MEL = unreal.MaterialEditingLibrary
+    if unreal.EditorAssetLibrary.does_asset_exist(NUBES):
+        mi = unreal.load_asset(NUBES)
+    else:
+        carpeta, nombre = NUBES.rsplit("/", 1)
+        mi = ATOOLS.create_asset(nombre, carpeta, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    MEL.set_material_instance_parent(mi, unreal.load_asset("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"))
+    # (hija de la instancia del motor, no del material: ésa trae el tipo de nube y el ruido; sin ellos no sale ninguna)
+    for k, v in (("Cloud_GlobalCoverage", LUZ["nubes_cobertura"]), ("Cloud_GlobalDensity", LUZ["nubes_densidad"]),
+                 ("Layout_CloudGlobalScale", LUZ["nubes_escala"])):
+        MEL.set_material_instance_scalar_parameter_value(mi, k, v)
+    MEL.set_material_instance_vector_parameter_value(mi, "Cloud_AlbedoColor", unreal.LinearColor(*LUZ["nubes_albedo"], 1.0))
+    MEL.set_material_instance_vector_parameter_value(mi, "Layout_WindControls", unreal.LinearColor(*LUZ["nubes_viento"], 0.0))
+    MEL.update_material_instance(mi)
+    unreal.EditorAssetLibrary.save_asset(NUBES, only_if_is_dirty=False)
+    return mi
 
 def montar_luz():
     """Borra la luz del blockout (carpeta Oakhaven/Luz) y la coloca de nuevo con los valores de LUZ."""
@@ -370,7 +401,7 @@ def montar_luz():
 
     niebla = _actor_luz(unreal.ExponentialHeightFog, "Niebla_gris")
     fc = niebla.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    _prop(fc, ["fog_density"], LUZ["niebla_densidad"]); _prop(fc, ["fog_height_falloff"], 0.05)
+    _prop(fc, ["fog_density"], LUZ["niebla_densidad"]); _prop(fc, ["fog_height_falloff"], LUZ["niebla_caida"])
     _prop(fc, ["fog_inscattering_luminance", "fog_inscattering_color"], gris(LUZ["niebla_color"]))
     _prop(fc, ["sky_atmosphere_ambient_contribution_color_scale"], unreal.LinearColor(0, 0, 0, 1))
     _prop(fc, ["fog_max_opacity"], 1.0); _prop(fc, ["start_distance"], 0.0)
@@ -386,9 +417,18 @@ def montar_luz():
         _prop(s, [k], v)
     pp.set_editor_property("settings", s)
 
-    # El suelo: material de blockout oscuro en el Landscape.
+    # Nubes volumétricas: la tapa gris tiene forma (biblia: cielo gris «de tapa»; sin sol, sin estrellas, sin claros).
+    nubes = _actor_luz(unreal.VolumetricCloud, "Nubes")
+    nc = nubes.get_component_by_class(unreal.VolumetricCloudComponent)
+    _prop(nc, ["material"], _material_nubes())
+    _prop(nc, ["layer_bottom_altitude"], LUZ["nubes_base_km"]); _prop(nc, ["layer_height"], LUZ["nubes_grosor_km"])
+    _prop(lc, ["cast_cloud_shadows"], False)          # sin sombras en el suelo, tampoco de nubes
+    _prop(lc, ["cloud_scattered_luminance_scale"], unreal.LinearColor(LUZ["nubes_luz"], LUZ["nubes_luz"], LUZ["nubes_luz"], 1.0))
+
+    # El suelo: el material del terreno (material_terreno.py) o, si aún no está, el de blockout oscuro.
+    suelo = unreal.load_asset(TERRENO) if unreal.EditorAssetLibrary.does_asset_exist(TERRENO) else mat("suelo")
     for ls in [a for a in EAS.get_all_level_actors() if isinstance(a, unreal.LandscapeProxy)]:
-        _prop(ls, ["landscape_material"], mat("suelo"))
+        _prop(ls, ["landscape_material"], suelo)
     unreal.log("Oakhaven · luz gris montada (sin sombras, sin disco de sol, exposición fija).")
 
 # ── EL PUEBLO ──
