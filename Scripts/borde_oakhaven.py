@@ -19,6 +19,7 @@ Necesita Nanite Foliage (Project Settings > Rendering; r.Nanite.Foliage=1 en Def
 («Nanite Assemblies») no se dibujan y de lejos no pasan a vóxeles.
 
   py ".../Scripts/borde_oakhaven.py"            lo quita (etiqueta OakhavenBorde) y lo vuelve a poner
+  py ".../Scripts/borde_oakhaven.py" muro       sólo el muro invisible (el bosque, pintado: bosque_pintado.py)
   py ".../Scripts/borde_oakhaven.py" quitar     sólo lo quita
 Todo es determinista (SEMILLA): volver a ejecutarlo da el mismo bosque.
 """
@@ -34,6 +35,8 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 BLOCKOUT = os.path.normpath(os.path.join(AQUI, "..", "Blockout"))
 sys.path.insert(0, BLOCKOUT)
 import plano_v2 as P  # noqa: E402
+sys.path.insert(0, AQUI)
+import carpes  # noqa: E402
 
 ETIQUETA = "OakhavenBorde"
 CARPETA = "Oakhaven/Borde"
@@ -50,10 +53,6 @@ SOTO_FONDO, SOTO_PROB, SOTO_ESC = 40.0, 0.75, (0.4, 0.62)   # sotobosque: hasta 
 LEJOS_CARRETERA, LEJOS_ARROYO = 11.0, 7.0
 CLAROS = -0.55                                   # ruido por debajo de esto: claro sin árboles
 
-ARBOL = "/Game/Megaplant_Library/Tree_Hornbeam/Tree_Hornbeam_01/Tree_Hornbeam_01_%s"
-ARBOL_MATS = "/Game/Megaplant_Library/Tree_Hornbeam/Materials/MI_Tree_Hornbeam_01_%s"
-VARIANTES = {"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25}
-MATS = "/Game/Efige/Materiales"
 CUBO = "/Engine/BasicShapes/Cube"
 
 EAL = unreal.EditorAssetLibrary
@@ -142,24 +141,6 @@ def suelo(x, y):
     return t[4].z
 
 
-# ── materiales ──────────────────────────────────────────────────────────────
-def _mi(nombre, carpeta, padre):
-    ruta = "%s/%s" % (carpeta, nombre)
-    mi = unreal.load_asset(ruta) if EAL.does_asset_exist(ruta) else \
-        AT.create_asset(nombre, carpeta, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    MEL.set_material_instance_parent(mi, padre)
-    return mi, ruta
-
-
-def materiales():
-    out = {}
-    for parte, nombre in (("Bark", "Corteza"), ("Foliage", "Hoja")):
-        mi, ruta = _mi("MI_Oakhaven_Carpe_" + nombre, MATS + "/Borde", unreal.load_asset(ARBOL_MATS % parte))
-        MEL.update_material_instance(mi); EAL.save_asset(ruta, only_if_is_dirty=False)
-        out[parte] = mi
-    return out
-
-
 # ── colocar ─────────────────────────────────────────────────────────────────
 def quitar():
     n = 0
@@ -175,29 +156,39 @@ def _actor(a, etiqueta, carpeta):
     return a
 
 
-def main():
+def main(con_bosque=True):
     quitar()
     rnd = random.Random(SEMILLA)
     pts, carretera, arroyo = datos()
     r = borde_interior(pts)
-    mats = materiales()
-    tarea = unreal.ScopedSlowTask(3, "Oakhaven · borde (bosque, muro)")
-    tarea.make_dialog(True)
+    with unreal.ScopedSlowTask(3, "Oakhaven · borde (bosque, muro)") as tarea:
+        tarea.make_dialog(True)
+        cuenta, total, filas = {}, 0, {}
+        if con_bosque:
+            tarea.enter_progress_frame(1, "Bosque")
+            cuenta, filas = bosque(rnd, r, carretera, arroyo)
+            total = carpes.poner(ETIQUETA, "Bosque_carpes", CARPETA + "/Bosque", filas)
+        tarea.enter_progress_frame(1, "Muro invisible")
+        n_muro = muro(r)
+        tarea.enter_progress_frame(1, "Guardar")
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
+    unreal.log("Oakhaven · borde: %d árboles (%s; %s), %d tramos de muro; borde interior %.0f–%.0f m"
+               % (total, ", ".join("%s %d" % (k, n) for k, n in cuenta.items()),
+                  ", ".join("%s %d" % (v, len(t)) for v, t in filas.items()), n_muro, min(r), max(r)))
 
+
+def bosque(rnd, r, carretera, arroyo):
+    """Bosque por franjas desde el borde. Devuelve (cuenta por franja, {variante: [Transform]})."""
     # bosque: rejilla fina con vaivén; cada franja se queda con (PASO_BASE / su separación)² de los puntos
-    tarea.enter_progress_frame(1, "Bosque")
-    filas = {v: [] for v in VARIANTES}
+    filas = {v: [] for v in carpes.VARIANTES}
     cuenta = {"cerrado": 0, "medio": 0, "monte": 0, "soto": 0}
-    variantes, pesos = list(VARIANTES), list(VARIANTES.values())
 
     def arbol(x, y, esc):
         z = suelo(x, y)
         if z is None:
             return False
-        v = rnd.choices(variantes, weights=pesos)[0]
-        filas[v].append(unreal.Transform(location=unreal.Vector(y * 100, x * 100, z - 30),
-                                         rotation=unreal.Rotator(roll=rnd.uniform(-2, 2), pitch=rnd.uniform(-2, 2), yaw=rnd.uniform(0, 360)),
-                                         scale=unreal.Vector(esc, esc, esc)))
+        v = rnd.choice(carpes.VARIANTES)
+        filas[v].append(carpes.transform(y * 100, x * 100, z, rnd.uniform(0, 360), esc, (rnd.uniform(-2, 2), rnd.uniform(-2, 2))))
         return True
 
     g = int(MAPA / PASO_BASE)
@@ -226,28 +217,11 @@ def main():
                 esc = rnd.uniform(*SOTO_ESC) if soto else rnd.uniform(0.8, 1.15) * (1.1 if k == 2 else 1.0)
                 if arbol(x, y, esc):
                     cuenta["soto" if soto else ("cerrado", "medio", "monte")[k]] += 1
-    bosque = _actor(EAS.spawn_actor_from_class(unreal.Actor, unreal.Vector(0, 0, 0)), "Bosque_carpes", "Bosque")
-    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
-    raiz = sds.k2_gather_subobject_data_for_instance(bosque)[0]
-    total = 0
-    for v, ts in filas.items():
-        h, fallo = sds.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=raiz, new_class=unreal.InstancedSkinnedMeshComponent))
-        L = unreal.SubobjectDataBlueprintFunctionLibrary
-        c = (getattr(L, "get_associated_object", None) or L.get_object)(L.get_data(h))
-        sds.rename_subobject(h, unreal.Text("Carpe_" + v))
-        sk = unreal.load_asset(ARBOL % v)
-        c.set_editor_property("skinned_asset", sk)
-        for i, m in enumerate(sk.materials):
-            nombre = str(m.get_editor_property("material_interface").get_name())
-            c.set_material(i, mats["Bark"] if "Bark" in nombre else mats["Foliage"])
-        c.set_editor_property("cast_shadow", False)
-        c.set_collision_profile_name("NoCollision")
-        if ts:
-            c.add_instances(ts, [0] * len(ts), False, True)
-        total += len(ts)
+    return cuenta, filas
 
-    # muro invisible
-    tarea.enter_progress_frame(1, "Muro invisible")
+
+def muro(r):
+    """Muro invisible: cubos ocultos con colisión cada 2°, MURO_DENTRO por dentro del borde. Devuelve cuántos."""
     cubo = unreal.load_asset(CUBO)
     paso_g = 2
     prev = None; n_muro = 0
@@ -270,14 +244,13 @@ def main():
             _actor(a, "Muro_invisible_%03d" % n_muro, "Muro_invisible"); n_muro += 1
         prev = p
 
-    tarea.enter_progress_frame(1, "Guardar")
-    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
-    unreal.log("Oakhaven · borde: %d árboles (%s; %s), %d tramos de muro; borde interior %.0f–%.0f m"
-               % (total, ", ".join("%s %d" % (k, n) for k, n in cuenta.items()),
-                  ", ".join("%s %d" % (v, len(t)) for v, t in filas.items()), n_muro, min(r), max(r)))
+    return n_muro
 
 
-if len(sys.argv) > 1 and sys.argv[1] == "quitar":
+MODO = sys.argv[1] if len(sys.argv) > 1 else ""
+if MODO == "quitar":
     quitar()
+elif MODO == "muro":
+    main(con_bosque=False)
 else:
     main()
