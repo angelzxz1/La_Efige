@@ -419,8 +419,27 @@ def hiedra_material():
     return mi
 
 
+HIEDRA_HOLGURA = (-0.08, 0.15)       # (m) dónde puede estar el muro respecto a su cara: más atrás es un hueco, más adelante un estorbo
+HIEDRA_MUESTRA = (0.15, 0.5, 0.85)    # por dónde se prueba la mata (fracciones de su caja, a lo ancho y a lo alto)
+
+
+def _hiedra_muro(world, p, n):
+    """Dónde está la superficie del hotel respecto a p, en m a lo largo de la normal n (+ = por delante de p), o None."""
+    hit = unreal.SystemLibrary.line_trace_single(world, p + n * 30, p - n * 30, unreal.TraceTypeQuery.ECC_VISIBILITY, True, [],
+                                                 unreal.DrawDebugTrace.NONE, True)
+    if not hit:
+        return None
+    t = hit.to_tuple()
+    if t[9] is None or unreal.Name(ETIQUETA) not in t[9].tags:
+        return None
+    return (t[4] - p).dot(n) / 100
+
+
 def hiedra_entradas():
-    """Las matas de hiedra como entradas de colocar_piezas (fab=True: malla de Fab, sitio ya en el mundo)."""
+    """Las matas de hiedra como entradas de colocar_piezas (fab=True: malla de Fab, sitio ya en el mundo).
+    Se llama con los muros ya puestos: cada mata se prueba con trazas contra el hotel en 9 puntos de su caja; si alguno cae
+    fuera del muro (pasada la esquina, sobre una ventana) se prueba otra más pequeña, y si ninguna cabe, la celda se queda
+    sin hiedra. La mata se apoya en el muro que tiene detrás (la mediana de las trazas), no en el recerco más saliente."""
     ruta = os.path.join(FUENTES, "hiedra.json")
     if not os.path.exists(ruta):
         return []
@@ -432,14 +451,44 @@ def hiedra_entradas():
         if sm is None:
             unreal.log_error("Oakhaven · hotel: falta %s (¿está descargada la English Ivy de Quixel? ver hiedra_material)" % r); return []
         b = sm.get_bounding_box()
-        matas.append(dict(ruta=r, ancho=(b.max.x - b.min.x) / 100, alto=(b.max.z - b.min.z) / 100,
-                          ref=unreal.Vector((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2)))   # el dorso, en el centro
+        muestras = [unreal.Vector(b.min.x + fx * (b.max.x - b.min.x), 0, b.min.z + fz * (b.max.z - b.min.z))
+                    for fx in HIEDRA_MUESTRA for fz in HIEDRA_MUESTRA]
+        matas.append(dict(ruta=r, ancho=(b.max.x - b.min.x) / 100, alto=(b.max.z - b.min.z) / 100, muestras=muestras,
+                          ref=unreal.Vector((b.min.x + b.max.x) / 2, 0, (b.min.z + b.max.z) / 2)))   # y = 0: el plano del que cuelga
     matas.sort(key=lambda m: -m["ancho"] * m["alto"])
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    # las tablas de las ventanas no tienen colisión: se les da mientras se prueban las matas
+    tablas = [a.get_component_by_class(unreal.StaticMeshComponent) for a in EAS.get_all_level_actors()
+              if unreal.Name(PIEZA) in a.tags and str(a.get_folder_path()).startswith("%s/Alas_tablones" % CARPETA)]
+    for comp in tablas:
+        comp.set_collision_profile_name("BlockAll")
     rnd = random.Random(HIEDRA_SEMILLA)
     base = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
-    salida, ids = [], {}
+    salida, ids, sin_sitio = [], {}, 0
     for pl in h["planos"]:
         cel = {(c[0], c[1]): c for c in pl["celdas"]}
+        sg = pl["signo"]
+        cara = sg * sorted(sg * c[3] for c in pl["celdas"])[len(pl["celdas"]) // 2]     # la cara del muro (mediana)
+        n = unreal.Vector(0, sg, 0) if pl["eje"] == "x" else unreal.Vector(sg, 0, 0)
+        yaw = (0.0 if sg > 0 else 180.0) if pl["eje"] == "x" else (-90.0 if sg > 0 else 90.0)
+
+        def probar(m, s, u, v):
+            """La mata m a escala s centrada en (u, v): (rot, esc, loc) si cabe entera sobre el muro; si no, None."""
+            rot = unreal.Rotator(roll=0.0, pitch=rnd.uniform(-12, 12), yaw=yaw)   # (pitch: gira sobre la normal del muro)
+            esc = unreal.Vector(-s if rnd.random() < 0.5 else s, s, s)
+            hx, hy = (cara, u) if pl["eje"] == "x" else (u, cara)
+            q = base + unreal.Vector(hy * 100, hx * 100, v * 100)
+            tr = unreal.Transform(unreal.Vector(0, 0, 0), rot, esc)
+            r0 = unreal.MathLibrary.transform_location(tr, m["ref"])
+            dist = []
+            for pt in m["muestras"]:
+                d = _hiedra_muro(world, q + unreal.MathLibrary.transform_location(tr, pt) - r0, n)
+                if d is None or not HIEDRA_HOLGURA[0] <= d <= HIEDRA_HOLGURA[1]:
+                    return None
+                dist.append(d)
+            delante = sorted(dist)[len(dist) // 2] + 0.005             # medio centímetro por delante del muro
+            return rot, esc, q + n * (delante * 100) - r0
+
         hechas = set(); orden = sorted(cel); rnd.shuffle(orden)
         for k in orden:
             if k in hechas:
@@ -452,27 +501,27 @@ def hiedra_entradas():
                 rect = [(a, b) for a in range(u0, u0 + nu) for b in range(v0, v0 + nv)]
                 dentro = [x for x in rect if x in cel]
                 if len(dentro) >= 0.7 * len(rect) and sum(1 for x in dentro if x not in hechas) >= 0.5 * len(dentro):
-                    eleccion = (m, s, u0, v0, nu, nv, dentro); break
-            if eleccion is None:                             # hueco suelto: la mata más pequeña, a la medida de la celda
-                m = matas[-1]
-                eleccion = (m, 1.5 * C / max(m["ancho"], m["alto"]), k[0], k[1], 1, 1, [k])
-            m, s, u0, v0, nu, nv, dentro = eleccion
+                    sitio = probar(m, s, (u0 + nu / 2) * C, (v0 + nv / 2) * C)
+                    if sitio:
+                        eleccion = (m, sitio, dentro); break
+            for m in (matas[-3:] if eleccion is None else []):   # hueco suelto: una de las pequeñas, a la medida de la celda
+                for tam in (1.5, 1.0):
+                    sitio = probar(m, tam * C / max(m["ancho"], m["alto"]), (k[0] + 0.5) * C, (k[1] + 0.5) * C)
+                    if sitio:
+                        eleccion = (m, sitio, [k]); break
+                if eleccion:
+                    break
+            if eleccion is None:                             # ni la pequeña cabe: borde del muro, sin hiedra
+                hechas.add(k); sin_sitio += 1; continue
+            m, (rot, esc, loc), dentro = eleccion
             hechas.update(dentro)
-            u, v = (u0 + nu / 2) * C, (v0 + nv / 2) * C
-            sg = pl["signo"]
-            muro = sg * max(sg * cel[x][3] for x in dentro) + sg * 0.01          # 1 cm por delante de la cara del muro
-            if pl["eje"] == "x":                             # muro que mira al este (+1) o al oeste (−1)
-                hx, hy, yaw = muro, u, (0.0 if sg > 0 else 180.0)
-            else:                                            # al norte (+1) o al sur (−1)
-                hx, hy, yaw = u, muro, (-90.0 if sg > 0 else 90.0)
-            rot = unreal.Rotator(roll=0.0, pitch=rnd.uniform(-12, 12), yaw=yaw)   # (pitch: gira sobre la normal del muro)
-            esc = unreal.Vector(-s if rnd.random() < 0.5 else s, s, s)
-            q = base + unreal.Vector(hy * 100, hx * 100, v * 100)
-            loc = q - unreal.MathLibrary.transform_location(unreal.Transform(unreal.Vector(0, 0, 0), rot, esc), m["ref"])
-            i = "Hiedra/Quixel@%.2f,%.2f,%.2f" % (hx, hy, v)
+            i = "Hiedra/Quixel@%.0f,%.0f,%.0f" % (loc.x, loc.y, loc.z)
             ids[i] = ids.get(i, 0) + 1
             salida.append(dict(id=i if ids[i] == 1 else "%s#%d" % (i, ids[i]), fab=True, marca=False, ruta=m["ruta"],
                                loc=loc, rot=rot, escala=esc, grupo="Hiedra"))
+    for comp in tablas:
+        comp.set_collision_profile_name("NoCollision")
+    unreal.log("Oakhaven · hotel: hiedra, %d matas; %d celdas sin sitio (fuera del muro)" % (len(salida), sin_sitio))
     return salida
 
 
@@ -483,8 +532,13 @@ def colocar_piezas(d, arboles, reiniciar=False):
     base = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
     entradas = [dict(c, marca=False) for c in d["copias"]] + \
                [dict(id="Arboles/" + t["nombre"], marca=True, pos=t["pos"], giro=0.0, espejo=False, grupo="Arboles_pendientes",
-                     familia="", malla=None, nombre=t["nombre"], altura=t["altura"], copa=t["copa"]) for t in arboles] + \
-               hiedra_entradas()
+                     familia="", malla=None, nombre=t["nombre"], altura=t["altura"], copa=t["copa"]) for t in arboles]
+    hiedra = []
+
+    def todas():                                         # la hiedra, al final: se ajusta con trazas a los muros ya puestos
+        yield from entradas
+        hiedra.extend(hiedra_entradas())
+        yield from hiedra
     reg = _registro()
     antes = {_etiqueta_str(t, "Colocada=") for t in reg.tags} - {None}
     intactos, tocados, quitados = {}, {}, 0
@@ -498,9 +552,8 @@ def colocar_piezas(d, arboles, reiniciar=False):
         else:
             intactos[i] = intactos.get(i, 0) + 1
             EAS.destroy_actor(a); quitados += 1
-    ids = {e["id"] for e in entradas}
     cuenta, peor, puestas, saltadas, borradas = {}, [], 0, 0, 0
-    for c in entradas:
+    for c in todas():
         i = c["id"]
         if not reiniciar and not intactos.get(i):
             if tocados.get(i):
@@ -553,6 +606,7 @@ def colocar_piezas(d, arboles, reiniciar=False):
             peor.append((max(abs(p - q) for p, q in zip(esperado, real)), a.get_actor_label()))
         a.set_editor_property("tags", list(a.tags) + [unreal.Name("Puesta=" + _puesta(a))])
         puestas += 1
+    ids = {e["id"] for e in entradas + hiedra}
     reg.set_editor_property("tags", [unreal.Name(REGISTRO)] +
                             [unreal.Name("Colocada=" + i) for i in sorted(ids if reiniciar else ids | antes)])
     peor.sort(reverse=True)
