@@ -1,19 +1,22 @@
 # -*- coding: utf-8 -*-
-"""LA EFIGE · El borde de Oakhaven: bosque, riscos y muro invisible (7-XII-2026, a petición del autor).
+"""LA EFIGE · El borde de Oakhaven: bosque denso y muro invisible (7-XII-2026, a petición del autor).
 
 El valle lo cierran las montañas del plano (plano_v2.MONTE: un anillo que sube desde 330 m del centro, abierto al
-sureste por la carretera y el arroyo). Este script pone en ese anillo:
+sureste por la carretera y el arroyo). El autor quiere que lo que no deja pasar sea un BOSQUE DENSO (sin riscos):
   · Un BORDE INTERIOR por sectores de 5°: 35 m detrás de lo último del pueblo en esa dirección (calles, casas,
     cementerio, estación…), nunca a menos de 340 m del centro, con un vaivén suave para que no sea un círculo.
   · MURO INVISIBLE 3 m por dentro del borde: cubos ocultos con colisión, 40 m de alto. Corta también la carretera
     (que sigue a la vista y se pierde en la niebla) y el arroyo. Es lo que de verdad impide salir.
-  · BOSQUE de carpes (Megaplant «Tree_Hornbeam_01», variantes A–D) con un componente instanciado por variante
-    (InstancedSkinnedMeshComponent: miles de árboles en 4 componentes). Denso en los primeros 70 m, más claro monte
-    arriba; claros por ruido; ninguno a menos de 11 m de la carretera ni de 7 m del arroyo.
-  · RISCOS («Granite Cliff» de Megascans): tramos de pared de roca en el borde, donde el monte es más alto
-    (los picos de plano_v2._monte), lejos del paso del sureste; y peñas sueltas más arriba, por encima del bosque.
-    «Forest Rock Wall» a los pies de los riscos y sueltas por el bosque.
-Las rocas van con instancias de M_Oakhaven_Superficie; los árboles con hijas de sus materiales (para poder ajustarlos).
+  · BOSQUE de carpes (Megaplant «Tree_Hornbeam_01», variantes A–D) en 4 InstancedSkinnedMeshComponent (uno por
+    variante: miles de árboles en 4 componentes, que es lo barato). Por franjas, contadas desde el borde hacia fuera:
+      CERRADO  (0–40 m)   un árbol cada ~6 m y SOTOBOSQUE (carpes jóvenes a media escala) entre ellos: a la altura de
+                          los ojos no se ve a través; es la pared.
+      MEDIO    (40–110 m) cada ~9 m.
+      MONTE    (110–260 m) cada ~15 m: la silueta de las laderas que se ve desde el pueblo.
+    Claros por ruido sólo en el monte; ninguno a menos de 11 m de la carretera ni de 7 m del arroyo.
+Los árboles llevan hijas de sus materiales (MI_Oakhaven_Carpe_*) para poder ajustar el color.
+Necesita Nanite Foliage (Project Settings > Rendering; r.Nanite.Foliage=1 en DefaultEngine.ini): sin él las copas
+(«Nanite Assemblies») no se dibujan y de lejos no pasan a vóxeles.
 
   py ".../Scripts/borde_oakhaven.py"            lo quita (etiqueta OakhavenBorde) y lo vuelve a poner
   py ".../Scripts/borde_oakhaven.py" quitar     sólo lo quita
@@ -40,27 +43,17 @@ SECTORES = 72
 R_MIN, HOLGURA, R_MAX = 340.0, 35.0, 600.0       # m
 MURO_DENTRO, MURO_ALTO = 3.0, 4000.0             # m, cm
 MAPA = 745.0                                     # m: medio lado útil del terreno (1512 m)
-BANDA1, PASO1 = 60.0, 11.0                       # bosque denso: ancho y separación (m)
-BANDA2, PASO2 = 220.0, 20.0                      # bosque de monte, más claro
-# (~2900 árboles. Las copas de Megaplant son «Nanite Assemblies»: cada rama es una pieza, y el motor dibuja como mucho
-#  r.Nanite.MaxVisibleAssemblyParts = 262 144 a la vez. Con ~5000 árboles se pasaba. Necesita r.Nanite.AllowAssemblies=1.)
+# franjas desde el borde: (hasta qué fondo en m, separación media en m)
+FRANJAS = [(40.0, 6.0), (110.0, 9.0), (260.0, 15.0)]
+PASO_BASE = 6.0                                  # rejilla fina; las franjas más claras descartan al azar
+SOTO_FONDO, SOTO_PROB, SOTO_ESC = 40.0, 0.75, (0.4, 0.62)   # sotobosque: hasta dónde, cuánto, a qué escala
 LEJOS_CARRETERA, LEJOS_ARROYO = 11.0, 7.0
 CLAROS = -0.55                                   # ruido por debajo de esto: claro sin árboles
 
 ARBOL = "/Game/Megaplant_Library/Tree_Hornbeam/Tree_Hornbeam_01/Tree_Hornbeam_01_%s"
 ARBOL_MATS = "/Game/Megaplant_Library/Tree_Hornbeam/Materials/MI_Tree_Hornbeam_01_%s"
 VARIANTES = {"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25}
-ROCAS = {
-    "Granito": dict(malla="/Game/Fab/Megascans/3D/Granite_Cliff_rivav/Medium/rivav_tier_2/StaticMeshes/rivav_tier_2",
-                    tex="/Game/Fab/Megascans/3D/Granite_Cliff_rivav/Medium/rivav_tier_2/Textures/T_rivav_2K_",
-                    ancho=29.5, alto=16.3),
-    "Pared": dict(malla="/Game/Fab/Megascans/3D/Forest_Rock_Wall_vkyjaataw/Medium/vkyjaataw_tier_2/StaticMeshes/vkyjaataw_tier_2",
-                  tex="/Game/Fab/Megascans/3D/Forest_Rock_Wall_vkyjaataw/Medium/vkyjaataw_tier_2/Textures/T_vkyjaataw_2K_",
-                  ancho=8.5, alto=4.9),
-}
-ROCA_MI = dict(Desaturacion=0.35, Brillo=0.85, Rugosidad=1.0, Tiling=1.0, Humedad=0.15)   # piedra natural, algo mojada
 MATS = "/Game/Efige/Materiales"
-MAESTRO = MATS + "/M_Oakhaven_Superficie"
 CUBO = "/Engine/BasicShapes/Cube"
 
 EAL = unreal.EditorAssetLibrary
@@ -160,14 +153,6 @@ def _mi(nombre, carpeta, padre):
 
 def materiales():
     out = {}
-    for nombre, d in ROCAS.items():
-        mi, ruta = _mi("MI_Oakhaven_Roca_" + nombre, MATS + "/Borde", unreal.load_asset(MAESTRO))
-        for p, suf in (("Albedo", "B"), ("Normal", "N"), ("ORD", "ORM")):
-            MEL.set_material_instance_texture_parameter_value(mi, p, unreal.load_asset(d["tex"] + suf))
-        for k, v in ROCA_MI.items():
-            MEL.set_material_instance_scalar_parameter_value(mi, k, float(v))
-        MEL.update_material_instance(mi); EAL.save_asset(ruta, only_if_is_dirty=False)
-        out[nombre] = mi
     for parte, nombre in (("Bark", "Corteza"), ("Foliage", "Hoja")):
         mi, ruta = _mi("MI_Oakhaven_Carpe_" + nombre, MATS + "/Borde", unreal.load_asset(ARBOL_MATS % parte))
         MEL.update_material_instance(mi); EAL.save_asset(ruta, only_if_is_dirty=False)
@@ -190,127 +175,57 @@ def _actor(a, etiqueta, carpeta):
     return a
 
 
-def roca(nombre, mi, x, y, yaw, esc, hundir, n):
-    z = suelo(x, y)
-    if z is None:
-        return None
-    d = ROCAS[nombre]
-    a = EAS.spawn_actor_from_object(unreal.load_asset(d["malla"]),
-                                    unreal.Vector(y * 100, x * 100, z - hundir * d["alto"] * 100 * esc),
-                                    unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw))
-    a.set_actor_scale3d(unreal.Vector(esc, esc, esc))
-    a.static_mesh_component.set_material(0, mi)
-    return _actor(a, "%s_%03d" % (nombre, n), "Riscos")
-
-
-def yaw_hacia_centro(x, y):
-    """Yaw de Unreal para que el +Y local de la roca mire al centro del valle (la cara de los riscos)."""
-    dx, dy = CENTRO[0] - x, CENTRO[1] - y           # plano: x este, y norte
-    X, Y = dy, dx                                   # Unreal: X norte, Y este
-    return math.degrees(math.atan2(Y, X)) - 90.0
-
-
 def main():
     quitar()
     rnd = random.Random(SEMILLA)
     pts, carretera, arroyo = datos()
     r = borde_interior(pts)
     mats = materiales()
-    paso_sur = math.radians(P.MONTE["rumbo_paso"])
-    tarea = unreal.ScopedSlowTask(5, "Oakhaven · borde (bosque, riscos, muro)")
+    tarea = unreal.ScopedSlowTask(3, "Oakhaven · borde (bosque, muro)")
     tarea.make_dialog(True)
 
-    # riscos: en los picos del monte (lejos del paso), un tramo de 3–4 paredes seguidas en el borde
-    tarea.enter_progress_frame(1, "Riscos")
-    ocupado = []                                    # (x, y, radio) donde no van árboles
-    picos = []
-    for k in range(360):
-        th = math.radians(k)
-        mod = 1 + 0.25 * math.sin(3 * th + 0.7) + 0.12 * math.sin(7 * th + 2.1)
-        dif = abs(math.degrees(math.atan2(math.sin(th - paso_sur), math.cos(th - paso_sur))))
-        if dif > 40:
-            picos.append((mod, th))
-    picos.sort(reverse=True)
-    elegidos = []
-    for mod, th in picos:
-        if all(abs(math.atan2(math.sin(th - t), math.cos(th - t))) > math.radians(42) for t in elegidos):
-            elegidos.append(th)
-        if len(elegidos) == 6:
-            break
-    n_roca = 0
-    for th in elegidos:
-        rb = r_borde(r, th) + 18
-        tramos = rnd.choice((3, 4))
-        esc_tramo = rnd.uniform(1.3, 1.7)                   # paredes de 20–28 m de alto
-        for j in range(tramos):
-            a = th + (j - (tramos - 1) / 2) * (24.0 * esc_tramo / rb)
-            x, y = CENTRO[0] + rb * math.cos(a), CENTRO[1] + rb * math.sin(a)
-            if _cerca(x, y, carretera, 25) or _cerca(x, y, arroyo, 20):
-                continue
-            esc = esc_tramo * rnd.uniform(0.9, 1.1)
-            if roca("Granito", mats["Granito"], x, y, yaw_hacia_centro(x, y) + rnd.uniform(-12, 12), esc, 0.12, n_roca):
-                n_roca += 1; ocupado.append((x, y, 17 * esc))
-                for _ in range(2):                  # peñas al pie
-                    b = a + rnd.uniform(-0.6, 0.6) * (24.0 / rb)
-                    px, py = CENTRO[0] + (rb - rnd.uniform(9, 14)) * math.cos(b), CENTRO[1] + (rb - rnd.uniform(9, 14)) * math.sin(b)
-                    if math.hypot(px - CENTRO[0], py - CENTRO[1]) > r_borde(r, b) + 1:
-                        if roca("Pared", mats["Pared"], px, py, rnd.uniform(0, 360), rnd.uniform(0.8, 1.4), 0.3, n_roca):
-                            n_roca += 1; ocupado.append((px, py, 6))
-    # peñas grandes monte arriba, por encima del bosque
-    for k in range(14):
-        th = rnd.uniform(0, 2 * math.pi)
-        dif = abs(math.degrees(math.atan2(math.sin(th - paso_sur), math.cos(th - paso_sur))))
-        if dif < 35:
-            continue
-        rb = r_borde(r, th) + rnd.uniform(130, 240)
-        x, y = CENTRO[0] + rb * math.cos(th), CENTRO[1] + rb * math.sin(th)
-        if abs(x) > MAPA - 30 or abs(y) > MAPA - 30:
-            continue
-        esc = rnd.uniform(1.4, 2.2)
-        if roca("Granito", mats["Granito"], x, y, yaw_hacia_centro(x, y) + rnd.uniform(-25, 25), esc, 0.3, n_roca):
-            n_roca += 1; ocupado.append((x, y, 17 * esc))
-
-    # bosque
-    tarea.enter_progress_frame(2, "Bosque")
+    # bosque: rejilla fina con vaivén; cada franja se queda con (PASO_BASE / su separación)² de los puntos
+    tarea.enter_progress_frame(1, "Bosque")
     filas = {v: [] for v in VARIANTES}
-    n_pared = 0
-    paso = PASO1
-    g = int(MAPA / paso)
+    cuenta = {"cerrado": 0, "medio": 0, "monte": 0, "soto": 0}
+    variantes, pesos = list(VARIANTES), list(VARIANTES.values())
+
+    def arbol(x, y, esc):
+        z = suelo(x, y)
+        if z is None:
+            return False
+        v = rnd.choices(variantes, weights=pesos)[0]
+        filas[v].append(unreal.Transform(location=unreal.Vector(y * 100, x * 100, z - 30),
+                                         rotation=unreal.Rotator(roll=rnd.uniform(-2, 2), pitch=rnd.uniform(-2, 2), yaw=rnd.uniform(0, 360)),
+                                         scale=unreal.Vector(esc, esc, esc)))
+        return True
+
+    g = int(MAPA / PASO_BASE)
     for i in range(-g, g + 1):
         for j in range(-g, g + 1):
-            x = i * paso + rnd.uniform(-0.45, 0.45) * paso
-            y = j * paso + rnd.uniform(-0.45, 0.45) * paso
-            if abs(x) > MAPA or abs(y) > MAPA:
-                continue
-            dx, dy = x - CENTRO[0], y - CENTRO[1]
-            rr = math.hypot(dx, dy); th = math.atan2(dy, dx)
-            rb = r_borde(r, th)
-            if rr < rb:
-                continue
-            fondo = rr - rb
-            if fondo > BANDA1 + BANDA2:
-                continue
-            if fondo > BANDA1 and rnd.random() > (PASO1 / PASO2) ** 2:
-                continue
-            if ruido(x, y) < CLAROS and fondo > 12:
-                continue
-            if _cerca(x, y, carretera, LEJOS_CARRETERA) or _cerca(x, y, arroyo, LEJOS_ARROYO):
-                continue
-            if any((x - ox) ** 2 + (y - oy) ** 2 < orad * orad for ox, oy, orad in ocupado):
-                continue
-            if rnd.random() < 0.012:                 # peña suelta en el bosque
-                if roca("Pared", mats["Pared"], x, y, rnd.uniform(0, 360), rnd.uniform(0.7, 1.5), 0.35, 1000 + n_pared):
-                    n_pared += 1
-                continue
-            z = suelo(x, y)
-            if z is None:
-                continue
-            v = rnd.choices(list(VARIANTES), weights=list(VARIANTES.values()))[0]
-            esc = rnd.uniform(0.8, 1.15) * (1.1 if fondo > BANDA1 else 1.0)
-            t = unreal.Transform(location=unreal.Vector(y * 100, x * 100, z - 30),
-                                 rotation=unreal.Rotator(roll=rnd.uniform(-2, 2), pitch=rnd.uniform(-2, 2), yaw=rnd.uniform(0, 360)),
-                                 scale=unreal.Vector(esc, esc, esc))
-            filas[v].append(t)
+            for soto in (False, True):
+                off = 0.5 * PASO_BASE if soto else 0.0      # el sotobosque, en los huecos de la rejilla
+                x = i * PASO_BASE + off + rnd.uniform(-0.45, 0.45) * PASO_BASE
+                y = j * PASO_BASE + off + rnd.uniform(-0.45, 0.45) * PASO_BASE
+                if abs(x) > MAPA or abs(y) > MAPA:
+                    continue
+                dx, dy = x - CENTRO[0], y - CENTRO[1]
+                rr = math.hypot(dx, dy)
+                fondo = rr - r_borde(r, math.atan2(dy, dx))
+                if fondo < 0 or fondo > FRANJAS[-1][0]:
+                    continue
+                if soto and (fondo > SOTO_FONDO or rnd.random() > SOTO_PROB):
+                    continue
+                k = next(n for n, (hasta, _) in enumerate(FRANJAS) if fondo <= hasta)
+                if not soto and rnd.random() > (PASO_BASE / FRANJAS[k][1]) ** 2:
+                    continue
+                if k == 2 and ruido(x, y) < CLAROS:
+                    continue
+                if _cerca(x, y, carretera, LEJOS_CARRETERA) or _cerca(x, y, arroyo, LEJOS_ARROYO):
+                    continue
+                esc = rnd.uniform(*SOTO_ESC) if soto else rnd.uniform(0.8, 1.15) * (1.1 if k == 2 else 1.0)
+                if arbol(x, y, esc):
+                    cuenta["soto" if soto else ("cerrado", "medio", "monte")[k]] += 1
     bosque = _actor(EAS.spawn_actor_from_class(unreal.Actor, unreal.Vector(0, 0, 0)), "Bosque_carpes", "Bosque")
     sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
     raiz = sds.k2_gather_subobject_data_for_instance(bosque)[0]
@@ -357,8 +272,9 @@ def main():
 
     tarea.enter_progress_frame(1, "Guardar")
     unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
-    unreal.log("Oakhaven · borde: %d árboles (%s), %d riscos y peñas, %d peñas en el bosque, %d tramos de muro; borde interior %.0f–%.0f m"
-               % (total, ", ".join("%s %d" % (v, len(t)) for v, t in filas.items()), n_roca, n_pared, n_muro, min(r), max(r)))
+    unreal.log("Oakhaven · borde: %d árboles (%s; %s), %d tramos de muro; borde interior %.0f–%.0f m"
+               % (total, ", ".join("%s %d" % (k, n) for k, n in cuenta.items()),
+                  ", ".join("%s %d" % (v, len(t)) for v, t in filas.items()), n_muro, min(r), max(r)))
 
 
 if len(sys.argv) > 1 and sys.argv[1] == "quitar":
