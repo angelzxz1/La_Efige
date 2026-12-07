@@ -148,7 +148,7 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 
 ## 7. Exterior del hotel
 
-- [ ] Glorieta de carruajes con la **fuente seca** de dos tazas.
+- [x] Glorieta de carruajes con la fuente de dos tazas, **con agua que corre** (7-XII, a petición del autor; antes «fuente seca» con hielo): `Scripts/fuente_hotel.py` (+ `blender_fuente.py`, `texturas_agua.py`). Falta: sonido del agua y salpicaduras (Niagara) donde cae.
 - [ ] **Árboles muertos** de Megascans (p. ej. la colección *Nordic Forest* de Quixel Bridge). Los de Blender ya no se exportan: sus 9 sitios están en `Fuentes_3D/Hotel/arboles.json` y en el nivel como marcadores (`Oakhaven/Hotel/Arboles_pendientes`, con la altura y la copa en las etiquetas).
 - [ ] Setos de boj seco: material y colisión (hoy sin colisión).
 - [ ] Verja y pilares: material de hierro; el portón de la verja (¿se abre?).

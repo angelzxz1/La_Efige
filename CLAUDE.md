@@ -22,7 +22,7 @@ Juego de terror narrativo en tercera persona, adaptación de la novela *La Efige
 - **No sale el sol.** No hay sombras direccionales en exteriores; el cielo es gris «de tapa». Sin pájaros, sin estrellas.
 - **Sin HUD y sin minimapa.** Sólo subtítulos, avisos de interacción y accesibilidad. El mapa es el cuaderno, el portátil de la 106 y el teléfono, y se sacan y se miran parado.
 - **Los Vecinos nunca corren, golpean, hablan ni persiguen:** ocupan huecos. No hay animación de carrera para ellos. Los guardianes y las criaturas de las brujas sí corren y atacan (§14).
-- **Paleta:** exteriores con saturación ≤ 12 %, y el suelo nunca más claro que el cielo. Los únicos colores plenos son el ámbar de lámpara, el verde de los invernaderos y del huerto de Margaretha, la tinta roja `#8E1B14` y el ladrillo del Grand Hotel Heinrich.
+- **Paleta:** color realista y apagado, no gris (referente: Nobsa, Boyacá, bajo cielo cubierto; biblia §10.5, 7-XII-2026). Nada vivo; orientativo ≤ 35 % de saturación en superficies grandes. El suelo nunca más claro que el cielo. Los únicos colores plenos son el ámbar de lámpara, el verde de los invernaderos y del huerto de Margaretha, la tinta roja `#8E1B14` y el ladrillo del Grand Hotel Heinrich.
 - **Luz y cristal:** con luz dentro, el vidrio hace de espejo y ellos te ven. Toda fuente de luz cumple esa regla, también las pantallas.
 - **La Efige no tiene forma ni cara.** Nada nombrable bajo el roble.
 
@@ -30,7 +30,7 @@ Juego de terror narrativo en tercera persona, adaptación de la novela *La Efige
 
 - **Carpetas propias:** `Content/Efige/…` (Mapas, Materiales, Blueprints, UI, Datos). Lo que se derive de Megascans (instancias de material, Blueprints) va aquí.
 - **Fab y Megascans no se versionan.** Viven en `Content/Fab/` (excluido en `.gitignore`); no los muevas a carpetas propias. Cada asset descargado se apunta en `fab_manifiesto.json` con su `ruta_ue`.
-- **Materiales:** los Megascans se usan siempre a través de una instancia de un material maestro de Oakhaven (desaturación y tinte hacia la paleta), nunca con su material original.
+- **Materiales:** los Megascans se usan siempre a través de una instancia de un material maestro de Oakhaven (tono, saturación y brillo hacia el color realista de la biblia), nunca con su material original.
 - **Prefijos:** `BP_`, `WBP_`, `SM_`, `SK_`, `M_`, `MI_`, `T_`, `DT_`, `NS_`, `L_` (niveles).
 - **Idioma:** los textos del juego, los nombres de lugar y los comentarios para el autor van en **español**.
 

@@ -30,10 +30,12 @@ NOMBRE = "M_Oakhaven_Terreno"
 INSTANCIA = "MI_Oakhaven_Terreno"
 FAB = "/Game/Fab/Megascans/Surfaces"
 # capa: (ruta de las texturas sin sufijo, tamaño en m, desaturación, tinte lineal, brillo)
+# Color realista y apagado (biblia §10.5, 7-XII-2026; referente Nobsa): tierra parda, pasto entre oliva y pajizo,
+# gravilla gris; el suelo sigue más oscuro que el cielo.
 CAPAS = {
-    "Tierra": (FAB + "/Stony_Soil_sbygpsp0/Medium/sbygpsp0_tier_2/Textures/T_sbygpsp0_2K", 2.0, 0.9, (0.95, 0.97, 1.0), 0.75),
-    "Hierba": (FAB + "/Dried_Grass_rmcih3p0/Medium/rmcih3p0_tier_2/Textures/T_rmcih3p0_2K", 2.0, 0.88, (1.0, 0.98, 0.92), 0.7),
-    "Grava": (FAB + "/Gravel_Ground_vi0maebg/Medium/vi0maebg_tier_2/Textures/T_vi0maebg_2K", 2.0, 0.9, (0.95, 0.97, 1.0), 0.7),
+    "Tierra": (FAB + "/Stony_Soil_sbygpsp0/Medium/sbygpsp0_tier_2/Textures/T_sbygpsp0_2K", 2.0, 0.55, (1.0, 0.94, 0.86), 0.72),
+    "Hierba": (FAB + "/Dried_Grass_rmcih3p0/Medium/rmcih3p0_tier_2/Textures/T_rmcih3p0_2K", 2.0, 0.45, (0.78, 0.95, 0.62), 0.68),
+    "Grava": (FAB + "/Gravel_Ground_vi0maebg/Medium/vi0maebg_tier_2/Textures/T_vi0maebg_2K", 2.0, 0.7, (0.98, 0.96, 0.92), 0.7),
 }
 MEL = unreal.MaterialEditingLibrary
 EAL = unreal.EditorAssetLibrary
