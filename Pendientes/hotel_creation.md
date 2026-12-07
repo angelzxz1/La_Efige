@@ -13,6 +13,7 @@
 - [x] **Hotel por piezas, como un lego** (6-XII). La estructura, la fachada, la cubierta, el porche, la torre, la escalinata y los tablones salen por piezas: 394 actores sueltos en `Oakhaven/Hotel/<Grupo>/<familia>`, con 170 mallas (`/Game/Efige/Hotel/Piezas/`); las piezas iguales comparten malla, giradas o en espejo (6 esquinas de sillares con 2 mallas; 106 ventanas con 19; 44 arcos con 5). Para cambiar todas las copias de una pieza, se cambia su malla; para una sola, se le pone otra al actor.
 - [x] **Todo el resto, también por piezas** (6-XII). La hiedra (213 matas), el jardín, los setos, la verja (en tramos de 15 barrotes: 39 tramos iguales con una malla), los faroles (uno solo, repetido: 8 del camino y 2 de la escalinata, otra malla), el césped y el realismo (cada bajante con su embudo y sus abrazaderas, cada canalón, cada cortina con su barra, cada chorretón…). En total 841 piezas y 481 mallas.
 - [x] **Lo tocado a mano se respeta** (6-XII). `importar_hotel.py` ya no machaca lo que se mueva, gire, escale, cambie de malla o borre en el editor (etiquetas `Pieza=` y `Puesta=` en cada actor; el registro es la nota `Hotel_Registro_piezas`). Para volver a lo de Blender: `importar_hotel.py colocar reiniciar`.
+- [x] **Hiedra de Quixel** (7-XII). La hiedra seca de Blender ya no se exporta: `blender_exportar_hotel.py` apunta en `hiedra.json` qué trozos de qué muros cubría (rejilla de 40 cm, 2.000 celdas en 33 caras de muro) e `importar_hotel.py` los llena con 724 matas de la English Ivy de Quixel (https://www.fab.com/listings/3b14e8ce-d4fe-4efa-af61-16335108b36f), pegadas a la pared, de cara afuera, con giro, tamaño y espejo al azar (semilla fija). Las matas son copias con Nanite (`/Game/Efige/Hotel/Hiedra`) y van con `MI_Hotel_Hiedra_Quixel`, hija del nuevo maestro de follaje `M_Oakhaven_Follaje` (`material_follaje.py`): sin color y teñida con el pardo gris de la hiedra de Blender. Sin colisión. Se respetan si se tocan a mano, como las piezas.
 - [x] **Parpadeo entre fachada y estructura** (6-XII). Las caras de objetos distintos que coincidían en el mismo plano (las jambas de piedra del portón con las de ladrillo, las buhardillas con su carpintería, las chimeneas con los muros…) se separan 4 mm al exportar (`separar_coplanares`); el marco siempre queda delante del vidrio.
 - [ ] **Muros por tramos.** Los muros de cada planta (`PB_Muros`, `P1_Muros`, `SO_Muros`) siguen siendo una pieza cada uno, porque en Blender son un solo sólido. Partirlos en tramos (entre esquinas y vanos) corta el ladrillo continuo; decidir si compensa.
 - [ ] **Rendimiento con 841 actores.** Con Nanite no debería notarse; si hiciera falta, las piezas repetidas pueden pasar a instancias (ISM) o a un HLOD sin perder la edición por piezas.
@@ -64,7 +65,7 @@ Instancias que siguen en **color plano** y lo que les toca (ver `14-fab-lista-de
 - [x] `HOT_Losas_de_piedra` — **Gray Granite** con humedad 0,3 (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`).
 - [x] `HOT_Grava` — **Gravel Road** (6-XII, `importar_fab_cache.py` + `importar_hotel.py fab`). `HOT_Tierra` → **Gravel Ground**.
 - [x] `HOT_Tablones_viejos` y `Clavada_tapiada` — **Wooden Planks** (superficie de 4×2 m, `Proporcion` 2) (6-XII, `importar_hotel.py fab`). `Escalera` y `Forjado` → **Wood Planks** (2×2 m). La «Wooden Planks» 3D (`vkbhceaqx`) se descartó: es un atlas.
-- [ ] `HOT_Hiedra_seca`, `HOT_Seto_muerto`, `HOT_Cesped_muerto`, `HOT_Tierra`, `HOT_Corteza` — vegetación muerta.
+- [ ] `HOT_Seto_muerto`, `HOT_Cesped_muerto`, `HOT_Tierra`, `HOT_Corteza` — vegetación muerta.
 - [x] `HOT_Letras_doradas` — el rótulo GRAND HOTEL HEINRICH (6-XII). La exportación convierte en malla los textos visibles de Blender (las etiquetas ocultas siguen fuera); las letras y los herrajes del portón van en latón (`MI_Brass_dim`). ❓ DECIDIR si el dorado cuenta como color pleno; hoy, de noche y sin luz directa, se lee apagado.
 - [ ] `HOT_Esfera_del_reloj` — las tres esferas paradas a las **5:54**.
 - [~] `Forjado`, `Escalera`, `Puerta_cerrada`, `Clavada_tapiada`, `Enjalbegada` — materiales de trabajo del blockout. Provisionales desde el 6-XII: madera de Fab en forjados, escalera y puertas clavadas; **Flaked Paint Wall** en `Puerta_cerrada` y `Enjalbegada`. Cuando haya suelos reales por sala (§1), cada sala con el suyo.
@@ -164,7 +165,7 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 
 ## 9. Rendimiento
 
-- [ ] **La hiedra seca tiene 374.580 triángulos**: comprobar el coste con Nanite y, si hace falta, aligerarla en Blender.
+- [ ] **La hiedra**: ya no son los 374.580 triángulos de Blender sino 724 matas de Quixel con Nanite (hoja enmascarada, 645.000 triángulos en total). Medir su coste con `stat unit` y `stat gpu` cerca de las alas muertas; si pesa, subir `HIEDRA_CELDA` en el exportador (menos matas).
 - [ ] **Colisión compleja como simple** en las mallas grandes: medir; pasar a colisión simple las que se pisan poco.
 - [ ] Contar actores sueltos (45 puertas + objetos) y luces dinámicas.
 - [ ] Objetivo: **1080p/60 en una RTX 3060** con Lumen software; medir con `stat unit` dentro y fuera.

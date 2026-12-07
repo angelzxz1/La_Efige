@@ -12,6 +12,8 @@ Todo el hotel llega POR PIEZAS (piezas.json; ver colocar_piezas): un actor por p
 malla. Lo que se mueva, gire, escale, cambie de malla o borre a mano en el editor se respeta al volver a ejecutar
 (ver «LO TOCADO A MANO SE RESPETA»). Los árboles muertos de Blender no vienen: arboles.json deja un marcador
 (TargetPoint, Oakhaven/Hotel/Arboles_pendientes, con su altura y copa en las etiquetas) donde irá cada árbol de Megascans.
+La hiedra seca de Blender tampoco: hiedra.json dice qué trozos de muro cubría y se llenan con matas de la English Ivy de
+Quixel (Oakhaven/Hotel/Hiedra; ver «HIEDRA DE QUIXEL»), que también se respetan si se tocan a mano.
 Las puertas no van aquí: salen aparte de Blender y las coloca puertas_hotel.py (BP_Puerta_Hotel).
 
 · Mallas en /Game/Efige/Hotel/Mallas (Nanite), sin materiales de Blender, con UV0 en metros (precisión completa).
@@ -23,7 +25,7 @@ Las puertas no van aquí: salen aparte de Blender y las coloca puertas_hotel.py 
   la planta baja = terraza (plano_v2.TERRAZA["z"]) + 1,50 m. Actores con la etiqueta OakhavenHotel en la carpeta
   Oakhaven/Hotel (el blockout no los borra).
 """
-import os, sys, json, colorsys, unreal
+import os, sys, json, colorsys, random, unreal
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 FUENTES = os.path.normpath(os.path.join(AQUI, "..", "..", "Fuentes_3D", "Hotel"))
@@ -351,6 +353,129 @@ def leer_arboles():
     return json.load(open(ruta, encoding="utf-8")) if os.path.exists(ruta) else []
 
 
+# ── HIEDRA DE QUIXEL ─────────────────────────────────────────────────────────
+# English Ivy de Quixel (https://www.fab.com/listings/3b14e8ce-d4fe-4efa-af61-16335108b36f, calidad media), en lugar de la
+# hiedra de Blender. hiedra.json (blender_exportar_hotel.exportar_hiedra) trae, por muro, las celdas de HIEDRA_CELDA que
+# cubría; aquí se llenan con matas (las grandes donde caben, las pequeñas en los huecos), pegadas a la cara del muro y de
+# cara afuera, con un giro y un tamaño al azar (semilla fija: siempre salen igual) y la mitad en espejo.
+# Las mallas de Fab no se tocan: se copian a /Game/Efige/Hotel/Hiedra (SM_Hiedra_Quixel_<A…I>) sólo con el LOD0, con
+# Nanite (el LOD3 de Quixel son tarjetas para otra textura: manchas negras de lejos) y con MI_Hotel_Hiedra_Quixel, hija de
+# M_Oakhaven_Follaje (material_follaje.py). Seca: sin color (Desaturacion 1) y teñida con el color de la hiedra de Blender.
+# Fab importa la hoja sin opacidad (T_rkEit_2K_B); la que la lleva en el alfa (T_rkEit_2K_B-O) se importa de
+# Fuentes_3D/Hotel/Hiedra_Quixel.
+HIEDRA_FAB = "/Game/Fab/Megascans/Plants/English_Ivy_rkEit/Medium/rkEit_tier_2"
+HIEDRA_MATAS = "ACDEFGHI"           # (B y J son tallos sueltos, no matas)
+HIEDRA_MI = MATS + "/MI_Hotel_Hiedra_Quixel"
+HIEDRA_MALLAS = "/Game/Efige/Hotel/Hiedra"
+FOLLAJE = "/Game/Efige/Materiales/M_Oakhaven_Follaje"
+HIEDRA_LUM = 0.196                  # luminancia lineal media de la hoja (T_rkEit_2K_B-O, píxeles opacos)
+HIEDRA_SEMILLA = 7
+
+
+def hiedra_material():
+    MEL = unreal.MaterialEditingLibrary
+    bo = HIEDRA_FAB + "/Textures/T_rkEit_2K_B-O"
+    if not EAL.does_asset_exist(bo):
+        t = unreal.AssetImportTask()
+        t.filename = os.path.join(FUENTES, "Hiedra_Quixel", "T_rkEit_2K_B-O.png")
+        t.destination_path = HIEDRA_FAB + "/Textures"; t.destination_name = "T_rkEit_2K_B-O"
+        t.automated = True; t.save = True; t.replace_existing = True
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
+    texs = {"Albedo": unreal.load_asset(bo), "Normal": unreal.load_asset(HIEDRA_FAB + "/Textures/T_rkEit_2K_N"),
+            "ORT": unreal.load_asset(HIEDRA_FAB + "/Textures/T_rkEit_2K_ORT")}
+    padre = unreal.load_asset(FOLLAJE)
+    if not all(texs.values()) or padre is None:
+        unreal.log_error("Oakhaven · hotel: faltan la hiedra de Quixel o M_Oakhaven_Follaje (%s, %s)" % (texs, padre)); return None
+    mi = unreal.load_asset(HIEDRA_MI) if EAL.does_asset_exist(HIEDRA_MI) else \
+        unreal.AssetToolsHelpers.get_asset_tools().create_asset(HIEDRA_MI.rsplit("/", 1)[1], MATS, unreal.MaterialInstanceConstant,
+                                                                 unreal.MaterialInstanceConstantFactoryNew())
+    mi.set_editor_property("parent", padre)
+    for k, tx in texs.items():
+        MEL.set_material_instance_texture_parameter_value(mi, k, tx)
+    r, g, b = [c / HIEDRA_LUM for c in tinte("HOT_Hiedra_seca", colores["HOT_Hiedra_seca"]["color"])]
+    MEL.set_material_instance_vector_parameter_value(mi, "Tinte", unreal.LinearColor(r, g, b, 1))
+    MEL.set_material_instance_scalar_parameter_value(mi, "Desaturacion", 1.0)
+    MEL.set_material_instance_scalar_parameter_value(mi, "Translucidez", 0.35)
+    MEL.set_material_instance_scalar_parameter_value(mi, "Recorte", 0.33)
+    MEL.update_material_instance(mi)
+    EAL.save_asset(HIEDRA_MI, only_if_is_dirty=False)
+    sme = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    for v in HIEDRA_MATAS:                               # las copias de Oakhaven de las matas (ver arriba)
+        ruta = "%s/SM_Hiedra_Quixel_%s" % (HIEDRA_MALLAS, v)
+        sm = unreal.load_asset(ruta) if EAL.does_asset_exist(ruta) else \
+            EAL.duplicate_asset("%s/StaticMeshes/SM_rkEit_Var%s" % (HIEDRA_FAB, v), ruta)
+        if sm is None:
+            unreal.log_error("Oakhaven · hotel: no se pudo copiar la mata %s" % v); continue
+        ns = sm.get_editor_property("nanite_settings")
+        if sm.get_num_lods() == 1 and ns.enabled and sm.get_material(0) == mi:
+            continue                                         # ya está hecha
+        if sm.get_num_lods() > 1:
+            sme.remove_lods(sm)
+        ns.set_editor_property("enabled", True)
+        ns.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)   # las hojas no menguan de lejos
+        sm.set_editor_property("nanite_settings", ns)
+        sm.set_material(0, mi)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
+    return mi
+
+
+def hiedra_entradas():
+    """Las matas de hiedra como entradas de colocar_piezas (fab=True: malla de Fab, sitio ya en el mundo)."""
+    ruta = os.path.join(FUENTES, "hiedra.json")
+    if not os.path.exists(ruta):
+        return []
+    h = json.load(open(ruta, encoding="utf-8")); C = h["celda"]
+    matas = []
+    for v in HIEDRA_MATAS:
+        r = "%s/SM_Hiedra_Quixel_%s" % (HIEDRA_MALLAS, v)
+        sm = unreal.load_asset(r)
+        if sm is None:
+            unreal.log_error("Oakhaven · hotel: falta %s (¿está descargada la English Ivy de Quixel? ver hiedra_material)" % r); return []
+        b = sm.get_bounding_box()
+        matas.append(dict(ruta=r, ancho=(b.max.x - b.min.x) / 100, alto=(b.max.z - b.min.z) / 100,
+                          ref=unreal.Vector((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2)))   # el dorso, en el centro
+    matas.sort(key=lambda m: -m["ancho"] * m["alto"])
+    rnd = random.Random(HIEDRA_SEMILLA)
+    base = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
+    salida, ids = [], {}
+    for pl in h["planos"]:
+        cel = {(c[0], c[1]): c for c in pl["celdas"]}
+        hechas = set(); orden = sorted(cel); rnd.shuffle(orden)
+        for k in orden:
+            if k in hechas:
+                continue
+            eleccion = None
+            for m in matas:                                  # la mayor que quepa (70 % sobre hiedra, la mitad sin cubrir aún)
+                s = rnd.uniform(0.8, 1.2)
+                nu, nv = max(1, int(round(m["ancho"] * s / C))), max(1, int(round(m["alto"] * s / C)))
+                u0, v0 = k[0] - (nu - 1) // 2, k[1] - (nv - 1) // 2
+                rect = [(a, b) for a in range(u0, u0 + nu) for b in range(v0, v0 + nv)]
+                dentro = [x for x in rect if x in cel]
+                if len(dentro) >= 0.7 * len(rect) and sum(1 for x in dentro if x not in hechas) >= 0.5 * len(dentro):
+                    eleccion = (m, s, u0, v0, nu, nv, dentro); break
+            if eleccion is None:                             # hueco suelto: la mata más pequeña, a la medida de la celda
+                m = matas[-1]
+                eleccion = (m, 1.5 * C / max(m["ancho"], m["alto"]), k[0], k[1], 1, 1, [k])
+            m, s, u0, v0, nu, nv, dentro = eleccion
+            hechas.update(dentro)
+            u, v = (u0 + nu / 2) * C, (v0 + nv / 2) * C
+            sg = pl["signo"]
+            muro = sg * max(sg * cel[x][3] for x in dentro) + sg * 0.01          # 1 cm por delante de la cara del muro
+            if pl["eje"] == "x":                             # muro que mira al este (+1) o al oeste (−1)
+                hx, hy, yaw = muro, u, (0.0 if sg > 0 else 180.0)
+            else:                                            # al norte (+1) o al sur (−1)
+                hx, hy, yaw = u, muro, (-90.0 if sg > 0 else 90.0)
+            rot = unreal.Rotator(roll=0.0, pitch=rnd.uniform(-12, 12), yaw=yaw)   # (pitch: gira sobre la normal del muro)
+            esc = unreal.Vector(-s if rnd.random() < 0.5 else s, s, s)
+            q = base + unreal.Vector(hy * 100, hx * 100, v * 100)
+            loc = q - unreal.MathLibrary.transform_location(unreal.Transform(unreal.Vector(0, 0, 0), rot, esc), m["ref"])
+            i = "Hiedra/Quixel@%.2f,%.2f,%.2f" % (hx, hy, v)
+            ids[i] = ids.get(i, 0) + 1
+            salida.append(dict(id=i if ids[i] == 1 else "%s#%d" % (i, ids[i]), fab=True, marca=False, ruta=m["ruta"],
+                               loc=loc, rot=rot, escala=esc, grupo="Hiedra"))
+    return salida
+
+
 def colocar_piezas(d, arboles, reiniciar=False):
     """Marco del hotel → mundo: norte = FACHADA_Y + y, este = x, z = SUELO_Z + z. La malla llega de Blender con la Y
     invertida; con el actor a yaw 90 queda bien orientada. Una pieza girada θ en Blender va a yaw 90 − θ.
@@ -358,7 +483,8 @@ def colocar_piezas(d, arboles, reiniciar=False):
     base = unreal.Vector(FACHADA_Y * 100, 0, SUELO_Z * 100)
     entradas = [dict(c, marca=False) for c in d["copias"]] + \
                [dict(id="Arboles/" + t["nombre"], marca=True, pos=t["pos"], giro=0.0, espejo=False, grupo="Arboles_pendientes",
-                     familia="", malla=None, nombre=t["nombre"], altura=t["altura"], copa=t["copa"]) for t in arboles]
+                     familia="", malla=None, nombre=t["nombre"], altura=t["altura"], copa=t["copa"]) for t in arboles] + \
+               hiedra_entradas()
     reg = _registro()
     antes = {_etiqueta_str(t, "Colocada=") for t in reg.tags} - {None}
     intactos, tocados, quitados = {}, {}, 0
@@ -381,6 +507,20 @@ def colocar_piezas(d, arboles, reiniciar=False):
                 saltadas += 1; continue                  # la dejó alguien a mano en otro sitio
             if i in antes:
                 borradas += 1; continue                  # se borró a mano
+        if c.get("fab"):                                 # mata de hiedra de Quixel
+            sm = unreal.load_asset(c["ruta"])
+            a = EAS.spawn_actor_from_object(sm, c["loc"], c["rot"])
+            a.set_actor_scale3d(c["escala"])
+            cuenta["Hiedra"] = cuenta.get("Hiedra", 0) + 1
+            a.set_actor_label("Hiedra_%03d" % cuenta["Hiedra"])
+            a.set_folder_path("%s/Hiedra" % CARPETA)
+            a.set_editor_property("tags", [unreal.Name(ETIQUETA), unreal.Name(PIEZA), unreal.Name("Pieza=" + i)])
+            comp = a.get_component_by_class(unreal.StaticMeshComponent)
+            comp.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+            comp.set_collision_profile_name("NoCollision")
+            a.set_editor_property("tags", list(a.tags) + [unreal.Name("Puesta=" + _puesta(a))])
+            puestas += 1
+            continue
         x, y, z = c["pos"]
         loc = base + unreal.Vector(y * 100, x * 100, z * 100)
         if c["marca"]:
@@ -574,6 +714,7 @@ else:
         importar_piezas(piezas)
 colocar(nombres)
 if piezas:
+    hiedra_material()
     colocar_piezas(piezas, leer_arboles(), reiniciar="reiniciar" in sys.argv[2:])
     if modo != "colocar":
         limpiar_piezas(piezas)

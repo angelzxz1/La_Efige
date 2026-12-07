@@ -12,6 +12,8 @@ Uso (sin abrir Blender):
   va cada copia. Antes, separar_coplanares() adelanta 4 mm el detalle que coincide con el muro (sin parpadeo).
   Cada copia lleva un id estable (grupo/familia@pos) para que importar_hotel.py respete lo que se toque a mano.
 · Los árboles muertos (REA_Arbol_muerto_*) no se exportan: arboles.json apunta su sitio para los de Megascans.
+· La hiedra seca tampoco: hiedra.json dice qué trozos de qué muros cubría (rejilla de HIEDRA_CELDA) y importar_hotel.py
+  los cubre con matas de la English Ivy de Quixel (exportar_hiedra).
 · Una malla por grupo (colección): se juntan sus objetos con los modificadores aplicados y conservan los
   huecos de material con el nombre de Blender (HOT_Ladrillo_rojo_bandas_crema, HOT_Pizarra…). En Unreal,
   cada hueco recibe una instancia de M_Oakhaven_Superficie.
@@ -741,6 +743,69 @@ def exportar_arboles():
     informe.append("Árboles: %d sitios apuntados en arboles.json (no se exportan)" % len(lista))
 
 
+# ── HIEDRA → QUIXEL ──────────────────────────────────────────────────────────
+# La hiedra de Blender no se exporta como malla: se sustituye por matas de la English Ivy de Quixel. Para cada hoja se
+# busca el muro más cercano (a menos de HIEDRA_DIST) y se apunta en una rejilla de HIEDRA_CELDA sobre ese muro: qué
+# celdas cubría, cuánta hoja había en cada una y dónde está la cara del muro. importar_hotel.py (hiedra_entradas) llena
+# esas celdas con matas de Quixel, pegadas a la pared y de cara afuera.
+HIEDRA_CELDA = 0.4               # m
+HIEDRA_DIST = 0.6                # m: más lejos de un muro, la hoja no cuenta (suelta)
+HIEDRA_MIN = 0.01                # m² de hoja para que una celda cuente
+HIEDRA_MUROS = {"Estructura", "Fachada", "Alas_tablones", "Torre", "Porche", "Cubierta", "Escalinata"}
+
+
+def exportar_hiedra(hojas, muros):
+    """hiedra.json (marco del hotel, m): {celda, planos: [{eje, signo, celdas: [[iu, iv, m2, muro], …]}]}. eje = «x» si el muro
+    mira al este/oeste (signo +1/−1), «y» si mira al norte/sur; u = la otra coordenada horizontal, v = z; la celda (iu, iv)
+    va de iu·celda a (iu+1)·celda; muro = la coordenada (en el eje) de la cara del muro."""
+    from mathutils.bvhtree import BVHTree
+    vs, fs = [], []
+    for me in muros.values():
+        b = len(vs); vs += [v.co.copy() for v in me.vertices]; fs += [[b + i for i in p.vertices] for p in me.polygons]
+    bvh = BVHTree.FromPolygons(vs, fs)
+    planos, sur, sueltas, tumbadas, dentro, hojas_n = {}, 0, 0, 0, 0, 0
+    for me in hojas.values():
+        n = len(me.polygons); c = _np.empty(n * 3); a = _np.empty(n)
+        me.polygons.foreach_get("center", c); me.polygons.foreach_get("area", a)
+        for p, ar in zip(c.reshape(-1, 3), a):
+            hojas_n += 1
+            if p[1] < CORTE_Y - ORIGEN[1]:
+                sur += 1; continue
+            loc, nor, _, dist = bvh.find_nearest(_mu.Vector(p), HIEDRA_DIST)
+            if loc is None:
+                sueltas += 1; continue
+            ax = max(range(3), key=lambda i: abs(nor[i]))
+            if ax == 2:                                   # sobre un alféizar, una cornisa o el tejado
+                tumbadas += 1; continue
+            signo = 1 if nor[ax] > 0 else -1
+            if (p[ax] - loc[ax]) * signo < -0.005:            # detrás de la cara: la hoja atraviesa el muro
+                dentro += 1; continue
+            u = p[1 - ax]
+            clave = ("x" if ax == 0 else "y", signo, int(round(loc[ax] / 0.5)))    # muros paralelos a más de 0,5 m: aparte
+            k = (int(_np.floor(u / HIEDRA_CELDA)), int(_np.floor(p[2] / HIEDRA_CELDA)))
+            cel = planos.setdefault(clave, {}).setdefault(k, [0.0, -1e9])
+            cel[0] += ar; cel[1] = max(cel[1], signo * loc[ax])          # la cara más adelantada del muro en la celda
+    # el mismo muro puede caer en dos claves (la cara y los recercos, a pocos cm, a un lado y otro del redondeo): se juntan
+    juntos = {}
+    for clave in sorted(planos, key=lambda k: -sum(m2 for m2, _ in planos[k].values())):
+        cel = planos[clave]; f = float(_np.median([fr for _, fr in cel.values()]))
+        r = next((r for r in juntos if r[:2] == clave[:2] and abs(juntos[r][0] - f) < 0.25), None)
+        if r is None:
+            juntos[clave] = (f, dict(cel)); continue
+        for k, (m2, fr) in cel.items():
+            o = juntos[r][1].setdefault(k, [0.0, -1e9]); juntos[r][1][k] = [o[0] + m2, max(o[1], fr)]
+    planos = {k: c for k, (_, c) in juntos.items()}
+    salida = dict(celda=HIEDRA_CELDA, planos=[])
+    total = 0
+    for (eje, signo, _), cel in sorted(planos.items()):
+        celdas = [[iu, iv, round(m2, 4), round(signo * frente, 3)] for (iu, iv), (m2, frente) in sorted(cel.items()) if m2 >= HIEDRA_MIN]
+        if celdas:
+            salida["planos"].append(dict(eje=eje, signo=signo, celdas=celdas)); total += len(celdas)
+    _json2.dump(salida, open(os.path.join(SALIDA, "hiedra.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    informe.append("Hiedra: %d hojas → %d celdas de %.1f m en %d muros (hiedra.json); fuera: %d al sur, %d lejos de un muro, %d tumbadas, %d dentro del muro"
+                   % (hojas_n, total, HIEDRA_CELDA, len(salida["planos"]), sur, sueltas, tumbadas, dentro))
+
+
 def exportar_piezas(salida_piezas):
     import shutil, math
     dg = bpy.context.evaluated_depsgraph_get()
@@ -751,6 +816,12 @@ def exportar_piezas(salida_piezas):
         for o in [o for s in GRUPOS[nombre] for o in objetos(s) if o.name not in grupo_de]:
             mallas[o.name] = malla_mundo(o, dg); grupo_de[o.name] = grupo
     import time; t0 = time.time()
+    # la hiedra no va por piezas: sólo dónde estaba (hiedra.json), para las matas de Quixel
+    hojas = {n: mallas.pop(n) for n in [n for n in mallas if grupo_de[n] == "Hiedra"]}
+    exportar_hiedra(hojas, {n: me for n, me in mallas.items() if grupo_de[n] in HIEDRA_MUROS})
+    for me in hojas.values():
+        bpy.data.meshes.remove(me)
+    print("TIEMPO hiedra %.0f s" % (time.time() - t0)); t0 = time.time()
     solapes = separar_coplanares({n: me for n, me in mallas.items() if grupo_de[n] not in SIN_SOLAPES})
     print("TIEMPO solapes %.0f s" % (time.time() - t0))
     informe.append(calcular_hiladas(mallas))
