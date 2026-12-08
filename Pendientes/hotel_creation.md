@@ -157,7 +157,7 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 - [x] **La grava del jardín** (8-XII): la *Gravel Road* se leía como asfalto liso; ahora *Roof Gravel* de Quixel, suelta y parda (`TEXTURAS_FAB` en `importar_hotel.py`, modo `fab`).
 - [x] **Pasos según el suelo** (8-XII, `Scripts/sonido_hotel.py` + `BP_Pasos`): un componente en el personaje da un paso cuando un pie de la animación toca el suelo y al caer (8-XII, a petición del autor). Cada pie se mide sobre el suelo que tiene debajo (vale en cuestas y bordillos), con umbrales que van de andar (baja de 11 cm tras subir de 15) a correr (12 / 20); los pies alternan y hay 0,2 s mínimo entre pasos, para que las juntas de las piezas no den pasos dobles. Corre a partir de 5 m/s, y lo hace sonar según el Surface Type de debajo (grava, piedra, madera, tierra, metal, hojas, barro; por defecto, piedra lisa). Materiales físicos `PM_*` en `/Game/Efige/Audio`, puestos en las instancias de material y en los componentes; el Landscape, tierra. Sonidos de *Essential Footsteps SFX*. Hay que volver a ejecutarlo después de `importar_hotel.py` y de los scripts que vuelven a poner piezas.
 - [ ] La grava como **sonido firma**: los once pasos del susto 23 (un guion aparte, con sus propios pasos).
-- [ ] La parada del autobús en la grava (llegada del Día 1).
+- [~] ~~La parada del autobús en la grava~~ — no va en el hotel (8-XII, decisión del autor): el autobús del Día 1 para en el andén de la **estación de autobuses** (guion 1.2; sector Báthory, 243 / −112, cota −5) y Andrew lleva a Damian en coche al hotel. Se hace con la estación. Biblia y `08-vertical-slice` dicen «para en la grava»: pendiente de que el autor los iguale.
 
 ## 8. Audio del edificio
 
