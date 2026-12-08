@@ -22,6 +22,7 @@ import unreal
 ETIQUETA = "OakhavenBlockout"
 RAIZ = "Oakhaven"
 RUTA_MAT = "/Game/Efige/Blockout/Materiales"
+ROTULOS = False   # los rótulos flotantes con el nombre de cada lugar (8-XII: el autor los quita; True para verlos al orientarse)
 AQUI = os.path.dirname(os.path.abspath(__file__))
 D = json.load(open(os.path.join(AQUI, "oakhaven.json"), encoding="utf-8"))
 
@@ -566,7 +567,7 @@ def construir():
         pieza(CUBO, (hx_, hy_, cota(hx_, hy_) + 0.2), (hw, hd, 0.6), rot(yaw_de(ha)), "verde", "Casas con nombre", "Huerto_de_Margaretha")
 
         tarea.enter_progress_frame(1, "Rótulos, luz y PlayerStart")
-        for x, y, t, alto in L["rotulos"]:
+        for x, y, t, alto in (L["rotulos"] if ROTULOS else []):
             rotulo(x, y, t, alto, 900 if t.isupper() else 600)
         montar_luz()
         tarea.enter_progress_frame(1, "Detalle urbano")
