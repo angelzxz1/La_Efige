@@ -57,9 +57,12 @@ MATERIALES = {
     "Metal": [H + "MI_Hotel_HOT_Hierro_forjado", "/Game/Efige/Hotel/Verja/MI_Hotel_Porton_hierro"],
     "Hojas": [H + "MI_Hotel_REA_Hoja_boj_seca"],
 }
-# el paso suena cuando el tobillo (foot_l / foot_r) baja de Pie_bajo cm sobre la malla, después de haber subido de
-# Pie_alto: así va con la animación a cualquier velocidad (andar 200, correr 800 cm/s)
-PASOS = dict(Pie_bajo=12.0, Pie_alto=18.0, Velocidad_correr=500.0, Volumen=1.0)
+# el paso suena cuando el tobillo (foot_l / foot_r), medido sobre el suelo que tiene debajo (un trazo por pie: vale en
+# cuestas y bordillos), baja de Pie_bajo cm después de haber subido de Pie_alto. Los umbrales van de los de andar
+# (2 m/s) a los de correr (8 m/s) según la velocidad: andando el pie apenas sube 15 cm, corriendo 50 y no baja de 9
+# Entre_pasos: segundos mínimos entre dos pasos (en las juntas de las piezas el trazo da a veces un falso apoyo)
+PASOS = dict(Pie_bajo=11.0, Pie_alto=15.0, Pie_bajo_correr=12.0, Pie_alto_correr=20.0, Entre_pasos=0.2, Velocidad_correr=500.0,
+             Volumen=1.0)
 
 EAL = unreal.EditorAssetLibrary
 EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
