@@ -135,7 +135,7 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 
 ## 6. Blueprints y sistemas del edificio
 
-- [ ] **Personaje y sistema de interacción** (traza desde la cámara, aviso «Abrir», llamada a `Interactuar` de `BP_Puerta_Hotel` y del resto de objetos). Sin HUD: sólo el aviso.
+- [x] **Sistema de interacción** (8-XII, `Scripts/interaccion.py`): componente `BP_Interaccion` en el personaje; traza desde la cámara hasta 2,2 m más allá de Damian; aviso `WBP_Aviso` abajo y centrado: «[E]   ABRIR» / «[E]   CERRAR» / «CERRADA», con la tecla que tenga asignada `IA_Interact` (no escrita a mano); la salida Started de `IA_Interact` llama a `Interactuar` de la puerta. Falta: el resto de objetos (EXAMINAR, APAGAR…) cuando existan; hoy sólo puertas.
 - [ ] **Objetos examinables** (MAN-01…25): Blueprint común con texto, niveles de Mirada y flag.
 - [ ] **Flags del slice** que tocan el hotel: `LLAVE_106`, `CLAIR_PRESENTADA`, `REGISTRO_HOJEADO`, `NORMA_LEIDA`, `LAMPARA_APAGADA`, `SEMICIRCULO_VISTO`, `CALDERA_MUERTA`, `PALANCA`, `REGISTRO_2008`, `MIRADA_1`, `CAJA_MUSICA`, `PLUMA_ENCONTRADA`, `LA_105`.
 - [ ] **Interruptor de la lámpara** de la 106 (`LAMPARA_APAGADA`).
