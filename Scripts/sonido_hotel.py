@@ -8,9 +8,9 @@ La biblia hace de la grava el «sonido firma» del hotel. Este script monta lo q
   · Se los pone a las instancias de material (PHYS_MATERIAL) y, en el nivel, a los componentes cuyos materiales caen
     todos en la misma superficie (las cajas del blockout tienen colisión simple: el material físico va en el cuerpo).
     El Landscape, tierra.
-  · BP_Pasos (/Game/Efige/Blueprints; la lógica está en su grafo, no aquí): un componente que da un paso cada zancada
-    recorrida en el suelo y lo hace sonar según la superficie de debajo. Aquí se le dan los sonidos (Sonidos: andar ×N,
-    correr ×N, caer ×N, en el orden de las superficies), las zancadas y la atenuación, y se añade a
+  · BP_Pasos (/Game/Efige/Blueprints; la lógica está en su grafo, no aquí): un componente que da un paso cuando un pie
+    de la animación toca el suelo y lo hace sonar según la superficie de debajo. Aquí se le dan los sonidos (Sonidos: andar ×N,
+    correr ×N, caer ×N, en el orden de las superficies), los umbrales del pie y la atenuación, y se añade a
     BP_ThirdPersonCharacter.
   · La fuente de la glorieta: un AmbientSound con el agua corriendo en bucle («Forest Stream 2 Water», sin pájaros:
     comprobado, no hay tonos en 2–9 kHz), con su atenuación.
@@ -57,7 +57,9 @@ MATERIALES = {
     "Metal": [H + "MI_Hotel_HOT_Hierro_forjado", "/Game/Efige/Hotel/Verja/MI_Hotel_Porton_hierro"],
     "Hojas": [H + "MI_Hotel_REA_Hoja_boj_seca"],
 }
-PASOS = dict(Zancada_andar=75.0, Zancada_correr=165.0, Velocidad_correr=350.0, Volumen=1.0)
+# el paso suena cuando el tobillo (foot_l / foot_r) baja de Pie_bajo cm sobre la malla, después de haber subido de
+# Pie_alto: así va con la animación a cualquier velocidad (andar 200, correr 800 cm/s)
+PASOS = dict(Pie_bajo=12.0, Pie_alto=18.0, Velocidad_correr=500.0, Volumen=1.0)
 
 EAL = unreal.EditorAssetLibrary
 EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
