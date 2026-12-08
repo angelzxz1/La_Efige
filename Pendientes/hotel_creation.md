@@ -149,7 +149,7 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 ## 7. Exterior del hotel
 
 - [x] Glorieta de carruajes con la fuente de dos tazas, **con agua que corre** (7-XII, a petición del autor; antes «fuente seca» con hielo): `Scripts/fuente_hotel.py` (+ `blender_fuente.py`, `texturas_agua.py`). Falta: sonido del agua y salpicaduras (Niagara) donde cae.
-- [ ] **Árboles muertos** de Megascans (p. ej. la colección *Nordic Forest* de Quixel Bridge). Los de Blender ya no se exportan: sus 9 sitios están en `Fuentes_3D/Hotel/arboles.json` y en el nivel como marcadores (`Oakhaven/Hotel/Arboles_pendientes`, con la altura y la copa en las etiquetas).
+- [x] **Árboles muertos** (8-XII). Los dos *Dead Tree* de Quixel de la lista de compra (6 m, `qlEtl`, y 9 m, `rlthg`; calidad media, glTF) en los 9 marcadores de `Oakhaven/Hotel/Arboles_pendientes`: `Scripts/arboles_hotel.py` elige el de altura más parecida, lo escala (×0,88…×1,19), lo gira al azar con semilla fija y lo entierra 25 cm. Copias con Nanite y colisión compleja en `/Game/Efige/Hotel/Arboles`, con `MI_Hotel_Arbol_muerto_*` (hija de `M_Oakhaven_Superficie`: desaturación 0,75, brillo 0,62). Actores en `Oakhaven/Hotel/Arboles_muertos`.
 - [ ] Setos de boj seco: material y colisión (hoy sin colisión).
 - [ ] Verja y pilares: material de hierro; el portón de la verja (¿se abre?).
 - [ ] Rampa de carros y patio de carros.
