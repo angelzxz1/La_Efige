@@ -17,6 +17,10 @@ Contra la repetición:
 Paleta (biblia: exteriores ≤ 12 % de saturación y el suelo nunca más claro que el cielo #9DA6A5): cada capa con su
 <Capa>_Desaturacion, <Capa>_Tinte y <Capa>_Brillo, y Brillo_general encima.
 
+Bosque lejano (grupo «Bosque lejano»): fuera del pueblo (Bosque_radio_m) y de Bosque_desde_m a Bosque_hasta_m de la
+cámara, el suelo pasa al color de las copas (Bosque_color, a manchas). Los carpes dejan de dibujarse a carpes.CORTE_M y
+así las colinas lejanas siguen pareciendo bosque dentro de la niebla (niebla_bosque.py).
+
 Coordenadas del mundo en metros (X = norte, Y = este); el pueblo está en el origen (el roble), radio Pueblo_radio_m.
 Las 20 lecturas de textura van con samplers compartidos (Shared: Wrap), para no pasar del límite de 16.
 
@@ -241,6 +245,23 @@ def construir():
                   op(unreal.MaterialExpressionAdd, uno_c, p_contraste, x3 + 150, -300), ruido_tono, x3 + 300, -400)
     col = op(unreal.MaterialExpressionMultiply, col, tono, x3 + 450, -600)
     col = op(unreal.MaterialExpressionMultiply, col, escalar("Brillo_general", 1.0, x3 + 450, -450, "Paleta"), x3 + 600, -600)
+    # Bosque lejano (8-XII-2026): los carpes se dejan de dibujar a carpes.CORTE_M; desde un poco antes, el suelo fuera
+    # del pueblo toma el color de las copas, a manchas, para que las colinas lejanas se lean como bosque en la niebla.
+    xb = x3 + 750
+    b_radio = escalar("Bosque_radio_m", 330.0, xb, -250, "Bosque lejano")
+    fuera = lineal_p(radio, b_radio, op(unreal.MaterialExpressionAdd, b_radio, None, xb + 150, -150, const_b=30.0),
+                     xb + 300, -250)
+    m100 = lambda nombre, v, py: op(unreal.MaterialExpressionMultiply, escalar(nombre, v, xb, py, "Bosque lejano"), None,
+                                    xb + 150, py, const_b=100.0)
+    cerca_lejos = lineal_p(dist, m100("Bosque_desde_m", 470.0, -50), m100("Bosque_hasta_m", 620.0, 50), xb + 300, -50)
+    w_bosque = op(unreal.MaterialExpressionMultiply, fuera, cerca_lejos, xb + 600, -150)
+    copas = vector("Bosque_color", (0.030, 0.042, 0.028), xb, 150, "Bosque lejano")
+    # manchas de copa: más claras y más oscuras con el ruido (copas sueltas a 50 m, masas a 190 m)
+    var = op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply,
+             canal(mb, "r", xb, 450), canal(ma, "g", xb, 520), xb + 150, 450), None, xb + 300, 450, const_b=1.6), None,
+             xb + 450, 450, const_b=0.35)
+    copas = op(unreal.MaterialExpressionMultiply, copas, var, xb + 600, 150)
+    col = mezcla(col, copas, w_bosque, xb + 800, -600)
     MEL.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     nor = mezcla(mezcla(T["nor"], H["nor"], w_h, x3, 0), G["nor"], w_g, x3 + 200, 0)
     MEL.connect_material_property(nor, "", unreal.MaterialProperty.MP_NORMAL)

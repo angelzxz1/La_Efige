@@ -23,6 +23,7 @@ Cada vez que pintes, vuelve a ejecutar el paso 3. La variante (A–D) sale de la
 convertir sin cambiar nada da los mismos árboles.
 Convive con el bosque automático de borde_oakhaven.py; si quieres sólo el pintado: borde_oakhaven.py muro.
 """
+import importlib
 import os
 import random
 import sys
@@ -31,6 +32,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import carpes  # noqa: E402
+importlib.reload(carpes)   # el editor guarda el módulo entre ejecuciones
 
 ETIQUETA = "OakhavenBosquePintado"
 CARPETA = "Oakhaven/Borde/Bosque_pintado"

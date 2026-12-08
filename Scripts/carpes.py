@@ -13,6 +13,11 @@ ARBOL = "/Game/Megaplant_Library/Tree_Hornbeam/Tree_Hornbeam_01/Tree_Hornbeam_01
 ARBOL_MATS = "/Game/Megaplant_Library/Tree_Hornbeam/Materials/MI_Tree_Hornbeam_01_%s"
 VARIANTES = ("A", "B", "C", "D")
 MATS = "/Game/Efige/Materiales/Borde"
+# Recorte por distancia de cada árbol (m). Más allá, la niebla de niebla_bosque.py ya es opaca: no se dibujan.
+# Medido el 8-XII-2026 (Vega 11): 45 600 carpes sin recorte ≈ +5 ms de GPU y +19 ms de hilo de render; con 450 m,
+# ≈ +2 y +3. A 500 m se veían las crestas peladas desde el pueblo: 650 m, y el terreno lejano toma el color de las
+# copas (material_terreno.py, «Bosque lejano») para que el corte no se note.
+CORTE_M = 650
 
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
@@ -42,6 +47,12 @@ def transform(x_ue, y_ue, z_ue, yaw, esc, inclinacion=(0.0, 0.0)):
                             scale=unreal.Vector(esc, esc, esc))
 
 
+def recortar(c):
+    """Recorte por distancia de un InstancedSkinnedMeshComponent (empieza a quitar árboles al 85 % de CORTE_M)."""
+    c.set_editor_property("instance_end_cull_distance", int(CORTE_M * 100))
+    c.set_editor_property("instance_start_cull_distance", int(CORTE_M * 85))
+
+
 def poner(etiqueta, nombre, carpeta, filas):
     """Crea un actor `nombre` (carpeta del Outliner, etiqueta) con un InstancedSkinnedMeshComponent por variante.
     filas = {"A": [Transform, …], …}. Devuelve el número de árboles."""
@@ -67,6 +78,7 @@ def poner(etiqueta, nombre, carpeta, filas):
             c.set_material(i, mats["Bark"] if "Bark" in nombre_mat else mats["Foliage"])
         c.set_editor_property("cast_shadow", False)
         c.set_collision_profile_name("NoCollision")
+        recortar(c)
         c.add_instances(ts, [0] * len(ts), False, True)
         total += len(ts)
     return total

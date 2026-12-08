@@ -25,6 +25,7 @@ Todo es determinista (SEMILLA): volver a ejecutarlo da el mismo bosque.
 """
 import json
 import math
+import importlib
 import os
 import random
 import sys
@@ -37,6 +38,7 @@ sys.path.insert(0, BLOCKOUT)
 import plano_v2 as P  # noqa: E402
 sys.path.insert(0, AQUI)
 import carpes  # noqa: E402
+importlib.reload(carpes)   # el editor guarda el módulo entre ejecuciones
 
 ETIQUETA = "OakhavenBorde"
 CARPETA = "Oakhaven/Borde"
