@@ -76,7 +76,8 @@ _PAPEL = FAB + "/Old_Decorative_Wallpaper_uf2vbflaw/Medium/uf2vbflaw_tier_2/Text
 _TELA = "/Game/ScansLibrary/Fabric/C_%s/Texture/T_C_%s_"
 def _tela(n):
     return {k: _TELA % (n, n) + suf for k, suf in (("Albedo", "Albedo"), ("Normal", "Normal"), ("ORD", "Roughness"))}
-_GRAVA = FAB + "/Gravel_Road_vgxidjt/Medium/vgxidjt_tier_2/Textures/T_vgxidjt_2K"
+# (8-XII) la grava del jardín: «Roof Gravel», suelta y parda; la «Gravel Road» de antes se leía como asfalto liso
+_GRAVA = FAB + "/Roof_Gravel_ugzmbcrn/Medium/ugzmbcrn_tier_2/Textures/T_ugzmbcrn_2K"
 _TIERRA = FAB + "/Gravel_Ground_vi0maebg/Medium/vi0maebg_tier_2/Textures/T_vi0maebg_2K"
 for _n, _f in {
     "HOT_Piedra_clara":          dict(base=_ARENISCA, lum=0.100, tamano=1.0, desaturacion=1.0, normal=0.3),   # piedra labrada: poco relieve
@@ -85,7 +86,7 @@ for _n, _f in {
     "HOT_Losas_de_piedra":       dict(base=_GRANITO, lum=0.144, tamano=2.0, desaturacion=1.0, humedad=0.3),
     "HOT_Hierro_forjado":        dict(base=_HIERRO, lum=0.067, tamano=1.0, desaturacion=0.9),
     "Enjalbegada":               dict(base=_PINTURA, lum=0.506, tamano=2.0, desaturacion=1.0),
-    "HOT_Grava":                 dict(base=_GRAVA, lum=0.178, tamano=2.0, desaturacion=1.0),
+    "HOT_Grava":                 dict(base=_GRAVA, lum=0.119, tamano=2.0, desaturacion=0.7, normal=1.3),
     "HOT_Tablones_viejos":       dict(base=_TABLONES, lum=0.104, tamano=4.0, proporcion=2.0, desaturacion=0.9),
     "Clavada_tapiada":           dict(base=_TABLONES, lum=0.104, tamano=4.0, proporcion=2.0, desaturacion=0.9),
     "Escalera":                  dict(base=_TABLAS, lum=0.140, tamano=2.0, desaturacion=0.6),

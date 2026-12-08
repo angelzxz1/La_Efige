@@ -5,7 +5,8 @@
     https://www.fab.com/listings/f8ec0a06-6a22-4ffa-9af8-490249968c58) a través de MI_Oakhaven_Empedrado, hija de
     M_Oakhaven_Superficie, proyectado desde el mundo (las piezas del blockout no tienen UV de verdad). Piedra gris
     parda, mojada, oscurecida a la luminancia de la grava (los suelos nunca más claros que el cielo).
-  · Se pone en todas las piezas de La Cuesta (cuesta_hotel_*, de la plaza a la verja).
+  · Se pone en todas las piezas de La Cuesta (cuesta_hotel_*, de la plaza a la verja) y de la carretera (carretera_*,
+    de la estación a la verja; el autor, 8-XII).
   · El escalón del portón: las calles del blockout van 45 cm por encima del terreno y la grava del jardín no; La Cuesta
     acababa en un escalón de medio metro justo detrás de las hojas. Ahora baja por una rampa empedrada (Rampa_porton)
     hasta la grava, entre las barandillas de dentro (3,90 m de ancho).
@@ -26,6 +27,7 @@ COLOR = (1.0, 0.97, 0.92)  # algo pardo: la textura es azulada
 PARAMS = dict(Desaturacion=0.8, Tamano_mundo_m=2.0, Humedad=0.3, Rugosidad=1.0, Intensidad_normal=1.0)
 
 PREFIJO = "cuesta_hotel_"
+EMPEDRADAS = ("cuesta_hotel_", "carretera_")   # La Cuesta y la carretera (el autor, 8-XII: la carretera, empedrada)
 ETIQUETA = "OakhavenRampa"
 CARPETA = "Oakhaven/Hotel/Verja"
 X_DESDE = 19100.0              # línea de la verja: desde aquí se busca dónde acaba La Cuesta
@@ -69,7 +71,7 @@ def main():
     mi = material()
     n = 0
     for a in EAS.get_all_level_actors():
-        if a.get_actor_label().startswith(PREFIJO):
+        if a.get_actor_label().startswith(EMPEDRADAS):
             a.static_mesh_component.set_material(0, mi); n += 1
         elif unreal.Name(ETIQUETA) in a.tags:
             EAS.destroy_actor(a)
@@ -100,7 +102,7 @@ def main():
     c = r.static_mesh_component
     c.set_material(0, mi); c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
     unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
-    unreal.log("Oakhaven · rampa: empedrado en %d piezas de La Cuesta; rampa del portón desde x %.0f: de %.0f (%s) a %.0f cm (%s), %.1f° (%.0f %%)" % (
+    unreal.log("Oakhaven · rampa: empedrado en %d piezas de La Cuesta y la carretera; rampa del portón desde x %.0f: de %.0f (%s) a %.0f cm (%s), %.1f° (%.0f %%)" % (
         n, x0, za, qa, zb, qb, incl, 100 * math.tan(math.radians(-incl))))
 
 
