@@ -716,6 +716,19 @@ def laton():
         unreal.log("Oakhaven · hotel: %s con %s" % (nombre, padre.split("/")[-1]))
 
 
+def vidrio():
+    """Los cristales son de M_Oakhaven_Vidrio (translúcido; vidrios_hotel.py lo crea), no del maestro opaco."""
+    MEL = unreal.MaterialEditingLibrary
+    ruta, padre = "%s/MI_Hotel_HOT_Vidrio" % MATS, unreal.load_asset("/Game/Efige/Materiales/M_Oakhaven_Vidrio")
+    mi = unreal.load_asset(ruta)
+    if mi is None or padre is None:
+        unreal.log_warning("Oakhaven · hotel: falta %s o M_Oakhaven_Vidrio (ejecutar vidrios_hotel.py)" % ruta); return
+    MEL.clear_all_material_instance_parameters(mi)
+    MEL.set_material_instance_parent(mi, padre)
+    MEL.update_material_instance(mi)
+    EAL.save_asset(ruta, only_if_is_dirty=False)
+
+
 def texturas_fab():
     """Pone las texturas de Megascans en las instancias del hotel que ya las tienen descargadas."""
     MEL = unreal.MaterialEditingLibrary
@@ -767,6 +780,7 @@ colores.pop("REA_Niebla", None)
 if modo == "fab":
     texturas_fab()
     laton()
+    vidrio()
     planos()
     raise SystemExit
 if modo == "hiedra":                    # sólo el material y las mallas de la hiedra de Quixel
@@ -776,6 +790,7 @@ if modo == "colores":
     instancias(colores, recolorear=True)
     texturas_fab()                      # las que tienen Megascans no se quedan con el color plano
     laton()
+    vidrio()
     planos()
     unreal.log("Oakhaven · hotel: colores de las instancias actualizados")
     raise SystemExit
@@ -790,6 +805,7 @@ else:
     instancias(colores)
     texturas_fab()
     laton()
+    vidrio()
     planos()
     nombres = importar_mallas()
     if piezas:

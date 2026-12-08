@@ -41,7 +41,7 @@
 - [~] **Techos** de cada planta: las caras de abajo de los forjados ya son `INT_Techo` (6-XII). Faltan el techo de la planta primera (bajo la cubierta) y las molduras del vestíbulo, el comedor y los salones (`SICKA_MouldingSet`).
 - [ ] **Zócalos, rodapiés y marcos** de las puertas (las puertas ya no van pegadas al muro: falta el marco).
 - [ ] **Escaleras:** comprobar peldaños (alto/huella), barandillas y colisión de la principal (`G10`, ida y vuelta con meseta bajo el ventanal), la de servicio (`S1`) y la de atrás (`G22` → `P6`/`P13`).
-- [ ] **Cristales de las ventanas.** Comprobar si el modelo los tiene; deben cumplir la regla de luz y cristal (con luz dentro, el vidrio hace de espejo).
+- [x] **Cristales de las ventanas** (8-XII, `vidrios_hotel.py`): el modelo los tenía opacos; ahora `M_Oakhaven_Vidrio`, translúcido de dos caras con reflejo por píxel (opacidad 0,12 de frente, 0,65 de canto). `importar_hotel.py` lo mantiene al reimportar. Falta comprobar de noche la regla de luz y cristal con la 106 encendida.
 - [ ] **El ventanal del rellano (`P1`)**, donde se ve el semicírculo: cristal, marco y vista exterior despejada.
 - [ ] **La ventana rota de la 102 (`P9`)** — de ahí sale la corriente que mueve la puerta de la 105.
 - [ ] **Balcón de la 106** sobre el mirador del salón de música: puerta-ventana de dos hojas que se pueda abrir.
@@ -81,7 +81,7 @@ Instancias que siguen en **color plano** y lo que les toca (ver `14-fab-lista-de
 - [x] **Puertas dobles sin hueco** (6-XII): en el modelo, las hojas del portón y del portón de carros dejaban 2 cm en el centro; la exportación lleva el canto de cada hoja hasta el eje.
 - [ ] **Picaportes y bocallaves.** El del cuarto del bebé (`G9`), **sin polvo**.
 - [ ] **Puertas clavadas** (101, 103, 104, `P7`, `P16`): que se vean los tablones clavados, no una caja.
-- [ ] **Número caído de la 104** y la sombra del 4 en la puerta.
+- [x] **Número caído de la 104** y la sombra del 4 en la puerta (8-XII, `numeros_hotel.py`).
 - [ ] **La 105 se mueve** con la corriente de la 102 (susto 27): animación propia, una abertura de pocos grados.
 - [ ] **La puerta enjalbegada** (`G6`→`G7`): que sea pared hasta el hechizo MAN-13 y luego aparezca.
 - [ ] **`G8`→`G9`** (cuarto del bebé): con `MIRADA 0` es pared; con Mirada se ve la puerta.
@@ -127,7 +127,7 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 ## 5. Luz
 
 - [ ] Sin luz direccional fuera; cielo gris de tapa.
-- [ ] **Lámparas de ámbar** con caída a cero en 4 m (regla de §10.5).
+- [~] **Lámparas de ámbar** con caída a cero en 4 m (regla de §10.5). Hechos (8-XII, `blender_aplique.py` + `luces_hotel.py`): seis apliques de latón con tulipa opalina, 2300 K, 12 cd, radio 4 m: cuatro en el pasillo `P2` y dos en el rellano `P1`. Etiqueta `OakhavenLuces` para el apagador general. Faltan el resto de salas.
 - [ ] **El farol del porche** encendido hasta las nueve, luego apagado.
 - [ ] **Faroles y farolas del jardín:** apagados.
 - [ ] **Regla de luz y cristal** en cada ventana con luz dentro (también la pantalla del portátil).
