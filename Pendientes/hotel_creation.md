@@ -148,21 +148,22 @@ Por planta, lo que tiene que haber en cada sala (tabla de espacios del plano v3 
 
 ## 7. Exterior del hotel
 
-- [x] Glorieta de carruajes con la fuente de dos tazas, **con agua que corre** (7-XII, a petición del autor; antes «fuente seca» con hielo): `Scripts/fuente_hotel.py` (+ `blender_fuente.py`, `texturas_agua.py`). Falta: sonido del agua y salpicaduras (Niagara) donde cae.
+- [x] Glorieta de carruajes con la fuente de dos tazas, **con agua que corre** (7-XII, a petición del autor; antes «fuente seca» con hielo): `Scripts/fuente_hotel.py` (+ `blender_fuente.py`, `texturas_agua.py`). **Sonido del agua** (8-XII, `Scripts/sonido_hotel.py`): un AmbientSound en bucle con el agua corriendo (*Forest Stream 2 Water* de *Essential Ambience SFX*, sin pájaros; `ATT_Fuente`, se oye a unos 35 m y se apaga con filtro). Falta: salpicaduras (Niagara) donde cae.
 - [x] **Árboles muertos** (8-XII). Los dos *Dead Tree* de Quixel de la lista de compra (6 m, `qlEtl`, y 9 m, `rlthg`; calidad media, glTF) en los 9 marcadores de `Oakhaven/Hotel/Arboles_pendientes`: `Scripts/arboles_hotel.py` elige el de altura más parecida, lo escala (×0,88…×1,19), lo gira al azar con semilla fija y lo entierra 25 cm. Copias con Nanite y colisión compleja en `/Game/Efige/Hotel/Arboles`, con `MI_Hotel_Arbol_muerto_*` (hija de `M_Oakhaven_Superficie`: desaturación 0,75, brillo 0,62). Actores en `Oakhaven/Hotel/Arboles_muertos`.
 - [x] Setos de boj seco (8-XII). `Scripts/setos_hotel.py`: las piezas de Blender conservan su forma recortada y se cubren con 2.007 matas del *Boxwood* de Quixel (calidad media; copias con Nanite en `/Game/Efige/Hotel/Boj`, `MI_Hotel_Boj_seco` hija de `M_Oakhaven_Follaje`, paja y pardo rojizo al 30 %), en un solo actor `Setos_boj` con un componente instanciado por variante y recorte a 250 m. El núcleo pasa a ramaje pardo oscuro y las piezas paran al jugador con su forma. Hay que volver a ejecutarlo después de `importar_hotel.py`.
 - [x] Verja y pilares (8-XII). La verja ya tenía el hierro oxidado (`HOT_Hierro_forjado`) y colisión. **El portón, entreabierto y oxidado** (decisión del autor, 8-XII): `Scripts/blender_porton.py` hace una hoja de hierro forjado (barrotes con lanza, arco que sube al centro, anillas, barrotes «de perros», pernios) y `Scripts/porton_hotel.py` pone dos entre los pilares: la del oeste cerrada; la del este abierta 68° hacia dentro, vencida y atascada en la grava de la rampa. Queda un paso de algo más de un metro. Material `MI_Hotel_Porton_hierro` (hija del hierro de la verja).
 - [x] **La Cuesta y la rampa del portón** (8-XII). `Scripts/rampa_hotel.py`: La Cuesta entera (las 16 piezas `cuesta_hotel_*`) empedrada con el *Cobblestone Road* de Quixel (`MI_Oakhaven_Empedrado`, proyectado desde el mundo, oscurecido a la luminancia de la grava). Las calles del blockout van 45 cm por encima del terreno y La Cuesta acababa en un escalón de medio metro tras el portón: ahora baja a la grava por `Rampa_porton` (3,80 m, 14 %). Hay que volver a ejecutarlo después de `construir_oakhaven.py`.
 - [x] **Rampa y camino de carros** (8-XII). `Scripts/carros_hotel.py`: la rampa del portón de carros (G15), empedrada como La Cuesta; un camino de grava desde la explanada, por el costado este (y 26,5…30 m), hasta el patio de carros (antes era un rectángulo de grava que no llevaba a ninguna parte). Hay que volver a ejecutarlo después de `importar_hotel.py colocar`. La carretera, empedrada también (el autor, 8-XII; `rampa_hotel.py`).
 - [x] **La grava del jardín** (8-XII): la *Gravel Road* se leía como asfalto liso; ahora *Roof Gravel* de Quixel, suelta y parda (`TEXTURAS_FAB` en `importar_hotel.py`, modo `fab`).
-- [ ] La grava como **sonido firma** (pasos; los once pasos del susto 23).
+- [x] **Pasos según el suelo** (8-XII, `Scripts/sonido_hotel.py` + `BP_Pasos`): un componente en el personaje da un paso cada zancada (75 cm andando, 165 cm corriendo, a partir de 3,5 m/s) y al caer, y lo hace sonar según el Surface Type de debajo (grava, piedra, madera, tierra, metal, hojas, barro; por defecto, piedra lisa). Materiales físicos `PM_*` en `/Game/Efige/Audio`, puestos en las instancias de material y en los componentes; el Landscape, tierra. Sonidos de *Essential Footsteps SFX*. Hay que volver a ejecutarlo después de `importar_hotel.py` y de los scripts que vuelven a poner piezas.
+- [ ] La grava como **sonido firma**: los once pasos del susto 23 (un guion aparte, con sus propios pasos).
 - [ ] La parada del autobús en la grava (llegada del Día 1).
 
 ## 8. Audio del edificio
 
 - [ ] Viento que no para, crujidos de madera, gotera de la biblioteca.
 - [ ] Radiador de la 106 (100 Hz, «no gana nunca»).
-- [ ] Puertas (ver §3), pasos sobre grava, madera, baldosa y agua.
+- [ ] Puertas (ver §3). Pasos: hechos (grava, madera, baldosa = piedra); falta el agua (charcos: Surface Type propio y sonido de chapoteo).
 - [ ] Sin pájaros, insectos ni perros.
 
 ## 9. Rendimiento
