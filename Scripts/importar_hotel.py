@@ -56,7 +56,8 @@ FAB = "/Game/Fab/Megascans/Surfaces"
 TEXTURAS_FAB = {
     "HOT_Ladrillo_rojo_bandas_crema": dict(base=FAB + "/Brick_Wall_Worn_sexkaitb/Medium/sexkaitb_tier_2/Textures/T_sexkaitb_2K",
                                            # 2,55 × 1,275 m (textura 2:1, 17 hiladas → 7,5 cm; ver HILADAS en blender_exportar_hotel.py)
-                                           tamano=2.55, proporcion=2.0, desaturacion=0.0, tinte=(1.0, 0.92, 0.9), brillo=1.0, rugosidad=1.0),
+                                           tamano=2.55, proporcion=2.0, desaturacion=0.0, tinte=(1.0, 0.92, 0.9), brillo=1.0, rugosidad=1.0,
+                                           bandas=(2.6, 2.3, 1.6)),   # tinte de las hiladas crema cada 1,20 m (material_maestro.py, Bandas)
     "HOT_Pizarra": dict(base=FAB + "/Slate_Roof_tbjjcgor/Medium/tbjjcgor_tier_2/Textures/T_tbjjcgor_2K",
                         tamano=2.0, desaturacion=0.85, tinte=(0.92, 0.95, 1.0), brillo=0.8, rugosidad=1.0, humedad=0.35),
 }
@@ -758,6 +759,9 @@ def texturas_fab():
         MEL.set_material_instance_scalar_parameter_value(mi, "Tamano_mundo_m", f["tamano"])        # por si se vuelve al triplanar
         MEL.set_material_instance_scalar_parameter_value(mi, "Proporcion", f.get("proporcion", 1.0))
         MEL.set_material_instance_static_switch_parameter_value(mi, "Rugosidad_sola", bool(f.get("rugosidad_sola")))
+        MEL.set_material_instance_static_switch_parameter_value(mi, "Bandas", bool(f.get("bandas")))
+        if f.get("bandas"):
+            MEL.set_material_instance_vector_parameter_value(mi, "Banda_tinte", unreal.LinearColor(*f["bandas"], 1))
         if "lum" in f:                                                   # tinte desde el color de Blender (paleta)
             lum = f["lum"] if isinstance(f["lum"], tuple) else (f["lum"],) * 3    # (r, g, b): por canal, para telas teñidas
             t_ = [c / l for c, l in zip(tinte(nombre, colores[nombre]["color"]), lum)]
