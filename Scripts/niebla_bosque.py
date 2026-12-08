@@ -30,11 +30,13 @@ import carpes  # noqa: E402
 importlib.reload(carpes)   # el editor guarda el módulo entre ejecuciones
 
 NIEBLA = {
-    # capa 1: la que se traga lo lejano (densidad global; la caída es cuánto aclara con la altura)
-    "densidad": 0.03, "caida": 0.25, "inicio_m": 10.0,
+    # capa 1: la que se traga lo lejano. Casi sin caída con la altura: si no, las crestas quedaban limpias.
+    # Tiene que ser opaca ANTES de carpes.CORTE_M (650 m): así los árboles no aparecen de golpe, salen de la niebla.
+    # Extinción ≈ densidad/10 por metro: 0,1 → 63 % a 100 m, 95 % a 300 m, 99,8 % a 650 m.
+    "densidad": 0.10, "caida": 0.02, "inicio_m": 0.0,
     "color": (0.34, 0.37, 0.36),            # gris verdoso, saturación ~8 %, del tono del cielo
     # capa 2: bruma baja del valle
-    "densidad_2": 0.045, "caida_2": 1.2, "altura_2_m": 0.0,
+    "densidad_2": 0.02, "caida_2": 1.0, "altura_2_m": 0.0,
     # volumétrica: sólo cerca (es la cara; el resto lo hace la de altura)
     "volumetrica": True, "vol_distancia_m": 60.0, "vol_extincion": 1.0, "vol_albedo": (225, 230, 228),
     # nubes: la base sobre las crestas (el terreno llega a ~143 m)
