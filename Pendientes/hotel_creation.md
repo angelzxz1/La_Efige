@@ -24,6 +24,7 @@
 - [x] Una instancia de `M_Oakhaven_Superficie` por material, con el color de Blender pasado por la paleta. — 5-XII
 - [x] Texturas de Fab: **ladrillo** (Brick Wall Worn) y **pizarra** (Slate Roof). — 5-XII (desde el 6-XII, por UV)
 - [x] Puertas separadas de las mallas: 45 hojas, cada una un `BP_Puerta_Hotel` con bisagra (`puertas_hotel.py`). — 5-XII
+- [x] **Números de las habitaciones** (8-XII, `blender_numeros.py` + `numeros_hotel.py`): latón recortado, 7 cm, Libre Caslon (OFL, en `Fuentes_3D/Tipos`), en la cara del pasillo a 1,55 m y colgados de la hoja: 101, 102, 103, 105 y 106 (ésta, hacia el rellano). La 104 tiene el «10» y la sombra del 4 (`MI_Hotel_Sombra_numero`). La P16 no lleva número.
 
 ---
 
