@@ -737,6 +737,31 @@ def vidrio():
         MEL.set_material_instance_scalar_parameter_value(mi, "Brillo", 8.0)
         MEL.update_material_instance(mi)
         EAL.save_asset(ruta, only_if_is_dirty=False)
+    # los chorretones bajo los alféizares: M_Oakhaven_Chorreton (modulado, se deshace hacia abajo; chorretones_hotel.py)
+    ruta, padre = "%s/MI_Hotel_REA_Chorreton" % MATS, unreal.load_asset("/Game/Efige/Materiales/M_Oakhaven_Chorreton")
+    mi = unreal.load_asset(ruta)
+    if mi is not None and padre is not None:
+        MEL.clear_all_material_instance_parameters(mi)
+        MEL.set_material_instance_parent(mi, padre)
+        MEL.update_material_instance(mi)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
+
+
+def sin_nanite():
+    """Nanite sólo pinta materiales opacos o enmascarados: a las mallas del hotel con vidrio (translúcido) o chorretón
+    (modulado) se les quita (ventanas, miradores, la ojiva de la torre, chorretones). Igual que chorretones_hotel.py."""
+    buenos = (unreal.BlendMode.BLEND_OPAQUE, unreal.BlendMode.BLEND_MASKED)
+    for ruta in EAL.list_assets("/Game/Efige/Hotel", recursive=True, include_folder=False):
+        d = EAL.find_asset_data(ruta)
+        if str(d.asset_class_path.asset_name) != "StaticMesh":
+            continue
+        sm = d.get_asset(); ns = sm.get_editor_property("nanite_settings")
+        mats = [s.material_interface for s in sm.get_editor_property("static_materials") if s.material_interface]
+        if ns.enabled and not all(m.get_base_material().get_editor_property("blend_mode") in buenos for m in mats):
+            ns.set_editor_property("enabled", False); sm.set_editor_property("nanite_settings", ns)
+            EAL.save_asset(ruta.split(".")[0], only_if_is_dirty=False)
+            unreal.log("Oakhaven · hotel: %s sin Nanite (material translúcido)" % sm.get_name())
+
 
 
 def texturas_fab():
@@ -829,4 +854,6 @@ if piezas:
     colocar_piezas(piezas, leer_arboles(), reiniciar="reiniciar" in sys.argv[2:])
     if modo != "colocar":
         limpiar_piezas(piezas)
+if modo != "colocar":
+    sin_nanite()
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
