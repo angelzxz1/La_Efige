@@ -7,8 +7,8 @@ Antes: blender_balcon_106.py (Fuentes_3D/Hotel/Balcon_106). En el editor:
 
 · Quita la pieza fija (Ventana_16_01, la única Ventana_16) y pone en su transform SM_Balcon106_cerco (fijo, sin colisión).
   Si se vuelve a ejecutar importar_hotel.py, la pieza vieja vuelve: hay que pasar este script otra vez.
-· Dos BP_Puerta_Hotel (las de las puertas del hotel: el aviso «[E] ABRIR» y abrir/cerrar ya van solos), una por hoja,
-  con SM_Balcon106_hoja; la derecha en espejo (escala Y −1 de la hoja). Se abren hacia dentro de la 106, 85°.
+· Un solo BP_Puerta_Hotel doble (9-XII): Hoja = la izquierda, Hoja2 = la derecha, en espejo (escala Y −1), las dos con
+  SM_Balcon106_hoja. Un «[E] ABRIR» abre o cierra las dos a la vez, hacia dentro de la 106, 85°.
 · Las cortinas de esa ventana (Cortina_12_01/02) se recogen 45 cm hacia los lados: si no, la hoja abierta las cruzaba.
 Etiqueta OakhavenBalcon106, carpeta Oakhaven/Hotel/Fachada/Balcon_106.
 """
@@ -78,23 +78,30 @@ def colocar(abiertas=False):
 
     clase = unreal.load_asset(BP).generated_class()
     hoja_malla = unreal.load_asset("%s/SM_Balcon106_hoja" % MALLAS)
-    for lado, (dy, yaw, esc_y, sentido) in HOJAS.items():
-        pos = unreal.Vector(loc.x + CARA_DENTRO, loc.y + dy, loc.z)
-        a = EAS.spawn_actor_from_class(clase, pos, unreal.Rotator(0, 0, yaw))
-        a.set_actor_label("Puerta_P3_balcon_" + lado); a.set_folder_path(CARPETA); a.tags = [ETIQUETA]
-        a.root_component.set_mobility(unreal.ComponentMobility.MOVABLE)
-        h = [k for k in a.get_components_by_class(unreal.StaticMeshComponent) if k.get_name().startswith("Hoja")][0]
-        h.set_static_mesh(hoja_malla); h.set_mobility(unreal.ComponentMobility.MOVABLE)
-        h.set_relative_scale3d(unreal.Vector(1, esc_y, 1))
-        if abiertas:
-            h.set_relative_rotation(unreal.Rotator(0, 0, sentido * ANGULO), False, False)
-        a.set_editor_property("Id_puerta", "P3_balcon_" + lado)
-        a.set_editor_property("Sala", "Habitación 106")
-        a.set_editor_property("Nota", "puerta-ventana del balcón (dos hojas)")
-        a.set_editor_property("Sentido", sentido)
-        a.set_editor_property("Angulo_apertura", ANGULO)
-        a.set_editor_property("Abierta", False)
-        a.set_editor_property("Bloqueada", False)
+    # Un solo actor (9-XII): Hoja = la izquierda (el origen en su bisagra), Hoja2 = la derecha; «[E] ABRIR» abre las dos
+    sys.path.insert(0, AQUI)
+    import importlib, puertas_hotel; importlib.reload(puertas_hotel)
+    dy, yaw, esc_y, sentido = HOJAS["izq"]
+    a = EAS.spawn_actor_from_class(clase, unreal.Vector(loc.x + CARA_DENTRO, loc.y + dy, loc.z), unreal.Rotator(0, 0, yaw))
+    a.set_actor_label("Puerta_P3_balcon"); a.set_folder_path(CARPETA); a.tags = [ETIQUETA]
+    a.root_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+    h = [k for k in a.get_components_by_class(unreal.StaticMeshComponent) if k.get_name() == "Hoja"][0]
+    h.set_static_mesh(hoja_malla); h.set_mobility(unreal.ComponentMobility.MOVABLE)
+    h.set_relative_scale3d(unreal.Vector(1, esc_y, 1))
+    dy2, yaw2, esc_y2, sentido2 = HOJAS["der"]
+    assert sentido2 == -sentido, "las dos hojas tienen que abrir en espejo"
+    h2 = puertas_hotel.segunda_hoja(a, hoja_malla, unreal.Vector(loc.x + CARA_DENTRO, loc.y + dy2, loc.z), yaw2, esc_y2)
+    if abiertas:
+        ang = sentido * ANGULO
+        h.set_relative_rotation(unreal.Rotator(0, 0, ang), False, False)
+        h2.set_relative_rotation(unreal.Rotator(0, 0, a.get_editor_property("Yaw_hoja2") - ang), False, False)
+    a.set_editor_property("Id_puerta", "P3_balcon")
+    a.set_editor_property("Sala", "Habitación 106")
+    a.set_editor_property("Nota", "puerta-ventana del balcón (dos hojas)")
+    a.set_editor_property("Sentido", sentido)
+    a.set_editor_property("Angulo_apertura", ANGULO)
+    a.set_editor_property("Abierta", False)
+    a.set_editor_property("Bloqueada", False)
 
     for nombre, dy in CORTINAS.items():                 # una sola vez: se marcan con una etiqueta
         k = por_nombre.get(nombre)

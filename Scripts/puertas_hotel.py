@@ -12,6 +12,8 @@ Luego, en el editor:   py ".../Scripts/puertas_hotel.py"            (importa las
 · Estado inicial (de plano_v3.VANOS): puerta → libre; cerrada, tapiada (clavada) y oculta (enjalbegada) → Bloqueada.
   Exteriores: el portón y la leñera, libres; el portón de carros y la de proveedores, bloqueadas.
 · Actores con la etiqueta OakhavenPuertas en la carpeta Oakhaven/Hotel/Puertas (importar_hotel.py no los toca).
+· Puertas DOBLES (9-XII): un solo actor por vano. La primera hoja es Hoja (el origen del actor en su bisagra) y la otra va
+  en Hoja2, en su bisagra (segunda_hoja); un solo «[E] ABRIR» abre o cierra las dos, en espejo. Ver puerta_doble_bp.py.
 """
 import os, sys, json, unreal
 
@@ -28,6 +30,9 @@ CARPETA = "Oakhaven/Hotel/Puertas"
 FACHADA_Y = 232.0                        # igual que importar_hotel.py
 SUELO_Z = plano_v2.TERRAZA["z"] + 1.5
 EXTERIOR_BLOQUEADA = {"EXT_carros_izq", "EXT_carros_der", "EXT_proveedores"}
+# Puertas dobles: primera hoja → (segunda hoja, id del actor único)
+DOBLES = {"EXT_porton_izq": ("EXT_porton_der", "EXT_porton"),
+          "EXT_carros_izq": ("EXT_carros_der", "EXT_carros")}
 # El hotel está reparado: las hojas exteriores llevan pintura nueva, no la carpintería desconchada (importar_hotel.PLANOS)
 SUSTITUTOS = {"HOT_Pintura_verde_oscuro": "Puerta_pintura_nueva"}
 EAL = unreal.EditorAssetLibrary
@@ -83,6 +88,23 @@ def valores_por_defecto(clase):
     EAL.save_asset(BP, only_if_is_dirty=False)
 
 
+def segunda_hoja(a, malla, pos2, yaw2, escala_y2=1.0):
+    """Pone la otra hoja de una puerta doble en Hoja2 del actor a (cuyo origen es la bisagra de la primera).
+    pos2/yaw2: bisagra y yaw que tendría la segunda hoja como actor suelto. Las dos hojas tienen que abrir en sentidos
+    contrarios (Sentido de una = −Sentido de la otra): Hoja2 gira Yaw_hoja2 − Angulo_actual."""
+    h2 = [c for c in a.get_components_by_class(unreal.StaticMeshComponent) if c.get_name() == "Hoja2"][0]
+    h2.set_static_mesh(malla)
+    h2.set_mobility(unreal.ComponentMobility.MOVABLE)
+    rel = a.get_actor_transform().inverse_transform_location(pos2)
+    yaw_rel = yaw2 - a.get_actor_rotation().yaw
+    yaw_rel = (yaw_rel + 180.0) % 360.0 - 180.0
+    h2.set_relative_location(rel, False, False)
+    h2.set_relative_rotation(unreal.Rotator(0, 0, yaw_rel), False, False)
+    h2.set_relative_scale3d(unreal.Vector(1, escala_y2, 1))
+    a.set_editor_property("Yaw_hoja2", yaw_rel)
+    return h2
+
+
 def colocar():
     for a in EAS.get_all_level_actors():
         if unreal.Name(ETIQUETA) in a.tags:
@@ -90,14 +112,23 @@ def colocar():
     clase = unreal.load_asset(BP).generated_class()
     valores_por_defecto(clase)
     puertas = json.load(open(os.path.join(FUENTES, "puertas.json"), encoding="utf-8"))
+    por_id = {p["id"]: p for p in puertas}
+    segundas = {v[0] for v in DOBLES.values()}
+
+    def posicion(p):
+        este, norte, z = p["bisagra"]                     # m, marco del hotel (X este, Y norte, Z planta baja)
+        return unreal.Vector((FACHADA_Y + norte) * 100, este * 100, (SUELO_Z + z) * 100)
+
     n = 0
     for p in puertas:
-        este, norte, z = p["bisagra"]                     # m, marco del hotel (X este, Y norte, Z planta baja)
-        pos = unreal.Vector((FACHADA_Y + norte) * 100, este * 100, (SUELO_Z + z) * 100)
+        if p["id"] in segundas:                           # va en la Hoja2 de su pareja
+            continue
+        pos = posicion(p)
         a = EAS.spawn_actor_from_class(clase, pos, unreal.Rotator(0, 0, p["yaw"]))
         if a is None:
             unreal.log_error("Oakhaven · puertas: no se pudo colocar %s" % p["id"]); continue
-        a.set_actor_label("Puerta_" + p["id"])
+        pid = DOBLES[p["id"]][1] if p["id"] in DOBLES else p["id"]
+        a.set_actor_label("Puerta_" + pid)
         a.set_folder_path(CARPETA)
         a.set_editor_property("tags", [unreal.Name(ETIQUETA)])
         a.root_component.set_mobility(unreal.ComponentMobility.MOVABLE)
@@ -106,7 +137,12 @@ def colocar():
         hoja.set_mobility(unreal.ComponentMobility.MOVABLE)
         hoja.set_relative_scale3d(unreal.Vector(1, p["escala_y"], 1))
         bloqueada = p["estado"] in ("cerrada", "clavada", "oculta") if p["tipo"] != "exterior" else p["id"] in EXTERIOR_BLOQUEADA
-        a.set_editor_property("Id_puerta", p["id"])
+        if p["id"] in DOBLES:
+            q = por_id[DOBLES[p["id"]][0]]
+            if q["sentido"] != -p["sentido"]:
+                unreal.log_warning("Oakhaven · puertas: %s y %s no abren en espejo" % (p["id"], q["id"]))
+            segunda_hoja(a, unreal.load_asset("%s/%s" % (MALLAS, q["malla"])), posicion(q), q["yaw"], q["escala_y"])
+        a.set_editor_property("Id_puerta", pid)
         a.set_editor_property("Sala", p["sala"])
         a.set_editor_property("Nota", p["nota"])
         a.set_editor_property("Sentido", float(p["sentido"]))
@@ -114,9 +150,10 @@ def colocar():
         a.set_editor_property("Bloqueada", bloqueada)
         n += 1
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
-    unreal.log("Oakhaven · puertas: colocadas %d de %d en %s" % (n, len(puertas), CARPETA))
+    unreal.log("Oakhaven · puertas: colocadas %d (%d hojas, %d dobles) en %s" % (n, len(puertas), len(DOBLES), CARPETA))
 
 
-if (sys.argv[1] if len(sys.argv) > 1 else "") != "colocar":
-    importar()
-colocar()
+if __name__ == "__main__":
+    if (sys.argv[1] if len(sys.argv) > 1 else "") != "colocar":
+        importar()
+    colocar()
