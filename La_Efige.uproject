@@ -3,6 +3,13 @@
 	"EngineAssociation": "{3D79924D-441F-68F2-F6F2-BBA03CE44CCA}",
 	"Category": "",
 	"Description": "",
+	"Modules": [
+		{
+			"Name": "La_Efige",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
 	"Plugins": [
 		{
 			"Name": "ModelingToolsEditorMode",
