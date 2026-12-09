@@ -5,11 +5,13 @@ La biblia permite, además de los subtítulos, «avisos de interacción». Este 
   · WBP_Aviso (/Game/Efige/UI): un texto pequeño, centrado y abajo (80 % de la altura), color hueso apagado y sombra;
     vacío cuando no hay nada que hacer.
   · BP_Interaccion (/Game/Efige/Blueprints; la lógica está en su grafo): un componente del personaje.
-      Buscar (cada Intervalo s): traza desde la cámara hacia donde mira, hasta Alcance cm más allá del personaje.
-        Si da en un BP_Puerta_Hotel, el aviso dice «[E]   ABRIR» o «[E]   CERRAR», o «CERRADA» si está Bloqueada.
-        La tecla no está escrita: es la que tenga asignada Accion (IA_Interact) en el Enhanced Input del jugador, así que
-        si se cambia en IMC_Default (o el jugador la reasigna) el aviso la sigue.
-      Interactuar: llama a Interactuar de la puerta (que abre o cierra si no está Bloqueada).
+      Buscar (cada Intervalo s), por CERCANÍA (9-XII): de las puertas cuya caja «Zona» solapa con el personaje
+        (GetOverlappingActors con filtro BP_Puerta_Hotel), la más cercana (FindNearestActor). Si hay una, el aviso dice
+        sólo «[E]» (la tecla que tenga asignada Accion, IA_Interact, en el Enhanced Input del jugador: si se reasigna, el
+        aviso la sigue). Mientras dura un Mensaje (Mensaje_hasta), sale el mensaje en su lugar.
+        (Alcance ya no se usa: era el largo de la traza desde la cámara.)
+      Interactuar: llama a Interactuar de la puerta (que abre o cierra si no está Bloqueada); si sigue Bloqueada,
+        deja su Aviso_bloqueada («Está cerrada con llave.», «Está tapiada.»…) como Mensaje durante 2,5 s.
   · En BP_ThirdPersonCharacter: el componente «Interaccion» y la salida Started de IA_Interact → Interaccion.Interactuar
     (ese enlace se hizo a mano en el grafo; la salida Triggered sigue con lo que ya tenía, BP_Grabbable).
 

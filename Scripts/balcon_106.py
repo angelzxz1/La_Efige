@@ -8,7 +8,7 @@ Antes: blender_balcon_106.py (Fuentes_3D/Hotel/Balcon_106). En el editor:
 · Quita la pieza fija (Ventana_16_01, la única Ventana_16) y pone en su transform SM_Balcon106_cerco (fijo, sin colisión).
   Si se vuelve a ejecutar importar_hotel.py, la pieza vieja vuelve: hay que pasar este script otra vez.
 · Un solo BP_Puerta_Hotel doble (9-XII): Hoja = la izquierda, Hoja2 = la derecha, en espejo (escala Y −1), las dos con
-  SM_Balcon106_hoja. Un «[E] ABRIR» abre o cierra las dos a la vez, hacia dentro de la 106, 85°.
+  SM_Balcon106_hoja. Un «[E]» abre o cierra las dos a la vez, hacia dentro de la 106, 85°.
 · Las cortinas de esa ventana (Cortina_12_01/02) se recogen 45 cm hacia los lados: si no, la hoja abierta las cruzaba.
 Etiqueta OakhavenBalcon106, carpeta Oakhaven/Hotel/Fachada/Balcon_106.
 """
@@ -102,6 +102,8 @@ def colocar(abiertas=False):
     a.set_editor_property("Angulo_apertura", ANGULO)
     a.set_editor_property("Abierta", False)
     a.set_editor_property("Bloqueada", False)
+    puertas_hotel.ajustar_zona(a)
+    puertas_hotel.zonas_despues([(a, True)], "balcón de la 106")
 
     for nombre, dy in CORTINAS.items():                 # una sola vez: se marcan con una etiqueta
         k = por_nombre.get(nombre)

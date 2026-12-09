@@ -13,7 +13,10 @@ Luego, en el editor:   py ".../Scripts/puertas_hotel.py"            (importa las
   Exteriores: el portón y la leñera, libres; el portón de carros y la de proveedores, bloqueadas.
 · Actores con la etiqueta OakhavenPuertas en la carpeta Oakhaven/Hotel/Puertas (importar_hotel.py no los toca).
 · Puertas DOBLES (9-XII): un solo actor por vano. La primera hoja es Hoja (el origen del actor en su bisagra) y la otra va
-  en Hoja2, en su bisagra (segunda_hoja); un solo «[E] ABRIR» abre o cierra las dos, en espejo. Ver puerta_doble_bp.py.
+  en Hoja2, en su bisagra (segunda_hoja); un solo «[E]» abre o cierra las dos, en espejo. Ver puerta_doble_bp.py.
+· Interacción por cercanía (9-XII): cada puerta lleva una caja «Zona» sobre el vano (ajustar_zona: el ancho de las hojas
+  + 20 cm, ±1 m a cada lado del muro). Dentro, el aviso dice sólo «[E]»; si al pulsar está Bloqueada, sale su
+  Aviso_bloqueada (AVISOS) unos segundos. Las ocultas (enjalbegadas) no tienen zona: no se delatan.
 """
 import os, sys, json, unreal
 
@@ -30,6 +33,9 @@ CARPETA = "Oakhaven/Hotel/Puertas"
 FACHADA_Y = 232.0                        # igual que importar_hotel.py
 SUELO_Z = plano_v2.TERRAZA["z"] + 1.5
 EXTERIOR_BLOQUEADA = {"EXT_carros_izq", "EXT_carros_der", "EXT_proveedores"}
+# Lo que dice una puerta bloqueada al intentar abrirla (por estado; las exteriores, «exterior»)
+AVISOS = {"cerrada": "Está cerrada con llave.", "clavada": "Está tapiada.", "exterior": "Está cerrada."}
+ZONA_FONDO, ZONA_MARGEN = 100.0, 20.0          # cm: a cada lado del muro; de más a los lados de las hojas
 # Puertas dobles: primera hoja → (segunda hoja, id del actor único)
 DOBLES = {"EXT_porton_izq": ("EXT_porton_der", "EXT_porton"),
           "EXT_carros_izq": ("EXT_carros_der", "EXT_carros")}
@@ -105,6 +111,47 @@ def segunda_hoja(a, malla, pos2, yaw2, escala_y2=1.0):
     return h2
 
 
+def ajustar_zona(a, activa=True):
+    """Ajusta la caja Zona al vano: el ancho y el alto de las hojas (en el marco del actor), ±ZONA_FONDO de fondo."""
+    z = [c for c in a.get_components_by_class(unreal.BoxComponent) if c.get_name() == "Zona"][0]
+    if not activa:
+        z.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        return z
+    t = a.get_actor_transform(); xs, zs = [], []
+    for c in a.get_components_by_class(unreal.StaticMeshComponent):
+        if c.get_name().startswith("Hoja") and c.static_mesh is not None:
+            o, e = unreal.SystemLibrary.get_component_bounds(c)[:2]
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    for sz in (-1, 1):
+                        q = t.inverse_transform_location(o + unreal.Vector(sx * e.x, sy * e.y, sz * e.z))
+                        xs.append(q.x); zs.append(q.z)
+    x0, x1, z1 = min(xs) - ZONA_MARGEN, max(xs) + ZONA_MARGEN, max(zs)
+    z.set_editor_property("box_extent", unreal.Vector((x1 - x0) / 2.0, ZONA_FONDO, z1 / 2.0))
+    z.set_relative_location(unreal.Vector((x0 + x1) / 2.0, 0.0, z1 / 2.0), False, False)
+    z.set_collision_enabled(unreal.CollisionEnabled.QUERY_ONLY)
+    return z
+
+
+def zonas_despues(actores, etiqueta="puertas"):
+    """El editor reconstruye los actores recién colocados al acabar el comando y la caja pierde su posición (el tamaño
+    no). Por eso las zonas se ajustan otra vez unos fotogramas después, ya con los actores asentados, y se guarda."""
+    pendientes = [(a, activa) for a, activa in actores]
+    estado = {"fotogramas": 0, "h": None}
+
+    def tic(dt):
+        estado["fotogramas"] += 1
+        if estado["fotogramas"] < 3:
+            return
+        unreal.unregister_slate_post_tick_callback(estado["h"])
+        for a, activa in pendientes:
+            ajustar_zona(a, activa)
+        unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+        unreal.log("Oakhaven · %s: zonas ajustadas (%d)" % (etiqueta, len(pendientes)))
+
+    estado["h"] = unreal.register_slate_post_tick_callback(tic)
+
+
 def colocar():
     for a in EAS.get_all_level_actors():
         if unreal.Name(ETIQUETA) in a.tags:
@@ -119,7 +166,7 @@ def colocar():
         este, norte, z = p["bisagra"]                     # m, marco del hotel (X este, Y norte, Z planta baja)
         return unreal.Vector((FACHADA_Y + norte) * 100, este * 100, (SUELO_Z + z) * 100)
 
-    n = 0
+    n = 0; zonas = []
     for p in puertas:
         if p["id"] in segundas:                           # va en la Hoja2 de su pareja
             continue
@@ -148,9 +195,14 @@ def colocar():
         a.set_editor_property("Sentido", float(p["sentido"]))
         a.set_editor_property("Abierta", False)
         a.set_editor_property("Bloqueada", bloqueada)
+        a.set_editor_property("Aviso_bloqueada", AVISOS.get("exterior" if p["tipo"] == "exterior" else p["estado"], AVISOS["exterior"])
+                              if bloqueada else "")
+        ajustar_zona(a, activa=(p["estado"] != "oculta"))
+        zonas.append((a, p["estado"] != "oculta"))
         n += 1
     unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
     unreal.log("Oakhaven · puertas: colocadas %d (%d hojas, %d dobles) en %s" % (n, len(puertas), len(DOBLES), CARPETA))
+    zonas_despues(zonas)
 
 
 if __name__ == "__main__":
