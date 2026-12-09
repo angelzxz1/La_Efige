@@ -9,6 +9,7 @@ Pasos (los rodapiés salen de blender_rodapies.py, que se ejecuta antes del últ
 
 · Marco: chambrana de madera por las dos caras (jambas de 10 cm, dintel con cornisa y plintos abajo) y un forro de
   1 cm en el hueco. Mismo material que las hojas (MI_Hotel_Puerta_cerrada).
+· El ventanal del rellano: forro, repisa, faldón y chambrana (por dentro era ladrillo visto).
 · Sin marco: la enjalbegada (G6→G7 es pared hasta MAN-13) y las exteriores, que ya tienen recerco de piedra.
 · El tabique de la puerta de servicio (bajo el 2.º tramo de la escalera principal): en el plano v3 la puerta sólo
   tiene dos machones; falta el muro sobre la puerta y el lado este del hueco de la bajada al sótano, por donde se veía
@@ -31,6 +32,7 @@ MATERIAL = "/Game/Efige/Hotel/Materiales/MI_Hotel_Puerta_cerrada"
 PARED = "/Game/Efige/Hotel/Materiales/MI_Hotel_INT_Pared_papel"
 ETIQUETA = "OakhavenMarcos"
 CARPETA = "Oakhaven/Hotel/Puertas/Marcos"
+VENTANAL = (23250.0, 720.0, 1720.0)              # hueco del ventanal: centro abajo, en la cara de dentro (medido)
 FACHADA_Y, ORIGEN_X = 232.0, 9.8                 # importar_hotel.py / blender_exportar_hotel.ORIGEN
 EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 EAL = unreal.EditorAssetLibrary
@@ -167,6 +169,10 @@ def _spawn(malla, pos, rot, nombre, colision):
     c.set_mobility(unreal.ComponentMobility.STATIC)
     if not colision:
         c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    if nombre.startswith("Marco_"):
+        # 49 piezas finas: cada una pedía sus tarjetas en la caché de superficie de Lumen (que se sobreasignaba; ver
+        # AtlasSize en DefaultEngine.ini) y su rebote no se nota. Fuera de la escena de Lumen (siguen recibiendo luz y sombra).
+        c.set_editor_property("affect_dynamic_indirect_lighting", False)
     return a
 
 
@@ -203,6 +209,11 @@ def colocar():
         pos = unreal.Vector(*m["pos"]) + rot.get_right_vector() * ((m["cara_mas"] - m["cara_menos"]) / 2.0)
         _spawn(malla, pos, rot, "Marco_" + m["id"], False)
         hechos += 1
+    if EAL.does_asset_exist("%s/SM_Ventanal_rellano" % MALLAS):   # el ventanal del rellano (blender_marcos.ventanal)
+        _spawn("%s/SM_Ventanal_rellano" % MALLAS, unreal.Vector(*VENTANAL), unreal.Rotator(0, 0, 0), "Marco_ventanal_rellano", False)
+        hechos += 1
+    else:
+        faltan.append("ventanal")
     muros = {a.get_actor_label(): a for a in EAS.get_all_level_actors() if a.get_actor_label() in ("PB_Muros_01", "P1_Muros_01")}
     for planta in ("PB", "P1"):                                 # rodapiés (blender_rodapies.py): en el marco de los muros
         m, malla = muros.get("%s_Muros_01" % planta), "%s/SM_Rodapie_%s" % (MALLAS, planta)

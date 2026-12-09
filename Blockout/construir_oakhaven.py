@@ -414,7 +414,11 @@ def montar_luz():
     s = pp.settings
     for k, v in (("override_auto_exposure_method", True), ("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL),
                  ("override_auto_exposure_apply_physical_camera_exposure", True), ("auto_exposure_apply_physical_camera_exposure", False),
-                 ("override_auto_exposure_bias", True), ("auto_exposure_bias", LUZ["exposicion"])):
+                 ("override_auto_exposure_bias", True), ("auto_exposure_bias", LUZ["exposicion"]),
+                 # Luz y cristal (biblia): el vidrio translúcido sólo refleja la sala con los reflejos de capa frontal
+                 # de Lumen; sin ellos, de noche con la lámpara encendida el ventanal no haría de espejo.
+                 ("override_lumen_front_layer_translucency_reflections", True),
+                 ("lumen_front_layer_translucency_reflections", True)):
         _prop(s, [k], v)
     pp.set_editor_property("settings", s)
 

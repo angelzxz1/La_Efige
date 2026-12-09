@@ -82,6 +82,22 @@ def tabique():
     return cajas_a_malla("SM_Tabique_servicio", cajas, "Pared")
 
 
+def ventanal():
+    """El ventanal del rellano (VENTANAL del plano v3; P1 «se asoma al ventanal»): hueco de 3,40 × 3,70 m medido en el
+    nivel (Y 550–890, Z 1720–2090, cara del muro en X 23250; la carpintería llega a X 23234). Por dentro era ladrillo
+    visto. Forro en el derrame, repisa de madera (sale 5 cm), faldón bajo ella y chambrana con cornisa como las puertas.
+    Origen: abajo en el centro del hueco, en la cara del muro; Blender x = hacia la sala (X de Unreal), y = a lo ancho."""
+    D, M, H = 0.14, 1.70, 3.70                       # fondo del derrame, medio ancho, alto
+    c = [(-D, 0, -M, -M + 0.02, 0.03, H - 0.02, "z"), (-D, 0, M - 0.02, M, 0.03, H - 0.02, "z"),   # forro: jambas
+         (-D, 0, -M, M, H - 0.02, H, "x"),                                                         # forro: dintel
+         (-D, 0.05, -M - 0.06, M + 0.06, 0.0, 0.03, "z"),                                          # repisa
+         (0, 0.02, -M, M, -0.12, 0.0, "x"),                                                        # faldón
+         (0, SALE, -M - JAMBA, -M, 0.03, H + JAMBA, "z"), (0, SALE, M, M + JAMBA, 0.03, H + JAMBA, "z"),
+         (0, SALE, -M, M, H, H + JAMBA, "x"),
+         (0, CORNISA_SALE, -M - JAMBA - 0.04, M + JAMBA + 0.04, H + JAMBA, H + JAMBA + CORNISA, "x")]
+    return cajas_a_malla("SM_Ventanal_rellano", c, "Marco")
+
+
 def exportar(ob):
     bpy.ops.object.select_all(action="DESELECT"); ob.select_set(True); bpy.context.view_layer.objects.active = ob
     bpy.ops.export_scene.fbx(filepath=os.path.join(DIR, ob.name + ".fbx"), use_selection=True, apply_unit_scale=True,
@@ -112,6 +128,7 @@ def main():
         if clave not in hechos:
             hechos.add(clave); exportar(marco(h, t))
     exportar(tabique())
+    exportar(ventanal())
     print("MARCOS ok %s" % sorted(map(str, hechos)))
 
 
