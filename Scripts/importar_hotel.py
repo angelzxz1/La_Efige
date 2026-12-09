@@ -728,6 +728,15 @@ def vidrio():
     MEL.set_material_instance_parent(mi, padre)
     MEL.update_material_instance(mi)
     EAL.save_asset(ruta, only_if_is_dirty=False)
+    # el farol del porche brilla de verdad: M_Oakhaven_Tulipa (emisivo ámbar; luces_hotel.py lo crea y pone su luz)
+    ruta, padre = "%s/MI_Hotel_HOT_Farol_encendido" % MATS, unreal.load_asset("/Game/Efige/Materiales/M_Oakhaven_Tulipa")
+    mi = unreal.load_asset(ruta)
+    if mi is not None and padre is not None:
+        MEL.clear_all_material_instance_parameters(mi)
+        MEL.set_material_instance_parent(mi, padre)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Brillo", 8.0)
+        MEL.update_material_instance(mi)
+        EAL.save_asset(ruta, only_if_is_dirty=False)
 
 
 def texturas_fab():

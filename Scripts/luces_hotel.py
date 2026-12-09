@@ -9,6 +9,9 @@ cero en 4 m (§10.5): cada aplique alumbra su tramo y entre uno y otro queda pen
 brilla (M_Oakhaven_Tulipa; el parámetro Brillo a 0 la apaga).
   · Pasillo P2: cuatro, alternando paredes, entre las puertas.
   · Rellano P1: dos (guion 2.x: el ventanal «devuelve a Damian y a las dos lámparas»).
+  · El farol del porche (biblia: «encendido hasta las nueve», la única luz cálida de fuera): su vidrio pasa a
+    M_Oakhaven_Tulipa (Brillo 8) y lleva una PointLight dentro, etiqueta OakhavenFarolPorche. Lo apagará el reloj del
+    juego a las nueve (Brillo 0 y luz oculta) cuando exista.
 Cada aplique se pone en la pared que encuentra una traza desde el punto dado hacia la dirección dada, a 1,80 m del
 suelo. La luz va en el centro de la tulipa; la tulipa y el brazo no dan sombra (si no, taparían su propia luz).
 Etiqueta OakhavenLuces (para el apagador general de la norma, cuando exista), carpeta Oakhaven/Hotel/Luces.
@@ -91,6 +94,32 @@ def importar():
     return malla
 
 
+FAROL_MI = "/Game/Efige/Hotel/Materiales/MI_Hotel_HOT_Farol_encendido"
+FAROL_LUZ = unreal.Vector(23105, 0, 1762)          # justo bajo la base del farol (2,70 m): dentro, la caja de hierro taparía la luz
+FAROL = dict(temperatura=2200.0, candelas=20.0, radio=500.0, fuente=6.0)
+
+
+def farol_porche():
+    mi = unreal.load_asset(FAROL_MI)
+    MEL.clear_all_material_instance_parameters(mi)
+    MEL.set_material_instance_parent(mi, unreal.load_asset(TULIPA))
+    MEL.set_material_instance_scalar_parameter_value(mi, "Brillo", 8.0)
+    MEL.update_material_instance(mi)
+    EAL.save_asset(FAROL_MI, only_if_is_dirty=False)
+    for a in EAS.get_all_level_actors():
+        if unreal.Name("OakhavenFarolPorche") in a.tags:
+            EAS.destroy_actor(a)
+    l = EAS.spawn_actor_from_class(unreal.PointLight, FAROL_LUZ)
+    l.set_actor_label("Farol_porche_luz"); l.set_folder_path(CARPETA); l.tags = [unreal.Name("OakhavenFarolPorche")]
+    lc = l.point_light_component
+    lc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    lc.set_editor_property("use_temperature", True); lc.set_editor_property("temperature", FAROL["temperatura"])
+    lc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS); lc.set_intensity(FAROL["candelas"])
+    lc.set_attenuation_radius(FAROL["radio"]); lc.set_editor_property("source_radius", FAROL["fuente"])
+    lc.set_editor_property("cast_shadows", True)
+    return "farol del porche"
+
+
 def main():
     malla = importar()
     for a in EAS.get_all_level_actors():
@@ -125,6 +154,7 @@ def main():
         l.attach_to_actor(a, "", unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD,
                           unreal.AttachmentRule.KEEP_WORLD, False)
         hechos.append("%s (%s)" % (nombre, t[9].get_actor_label() if t[9] else "?"))
+    hechos.append(farol_porche())
     unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
     unreal.log("Oakhaven · luces: %s" % "; ".join(hechos))
 

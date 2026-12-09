@@ -53,8 +53,8 @@ def cajas_a_malla(nombre, cajas, material):
     return ob
 
 
-def marco(alto, grueso):
-    W, H, T = ANCHO, alto, grueso
+def marco(alto, grueso, ancho=ANCHO, nombre=None):
+    W, H, T = ancho, alto, grueso
     c = [(0, FORRO, -T / 2, T / 2, 0, H, "z"), (W - FORRO, W, -T / 2, T / 2, 0, H, "z"),
          (0, W, -T / 2, T / 2, H - FORRO, H, "x")]
     for s in (1, -1):
@@ -65,7 +65,7 @@ def marco(alto, grueso):
               (0, W, y0, y1, H, H + JAMBA, "x"),
               (-JAMBA - 0.025, W + JAMBA + 0.025, yc0, yc1, H + JAMBA, H + JAMBA + CORNISA, "x"),
               (-JAMBA - 0.01, 0, yp0, yp1, 0, PLINTO, "z"), (W, W + JAMBA + 0.01, yp0, yp1, 0, PLINTO, "z")]
-    return cajas_a_malla("SM_Marco_%d_%d" % (round(H * 100), round(T * 100)), c, "Marco")
+    return cajas_a_malla(nombre or "SM_Marco_%d_%d" % (round(H * 100), round(T * 100)), c, "Marco")
 
 
 def tabique():
@@ -96,6 +96,14 @@ def main():
     medidas = json.load(open(os.path.join(DIR, "marcos.json"), encoding="utf-8"))
     hechos = set()
     for m in medidas:
+        if m.get("estado") == "arco":                   # vanos sin hoja: mismo marco, a su ancho y alto
+            if m["cara_mas"] is None or m["cara_menos"] is None:
+                continue
+            w, h, t = m["ancho"] / 100.0, m["alto_plano"] / 100.0, round((m["cara_mas"] + m["cara_menos"]) / 100.0, 2)
+            n = "SM_Arco_%d_%d_%d" % (round(w * 100), round(h * 100), round(t * 100))
+            if n not in hechos:
+                hechos.add(n); exportar(marco(h, t, w, n))
+            continue
         h = altos.get(m["id"])
         if h is None or m["cara_mas"] is None or m["cara_menos"] is None:
             print("MARCOS sin medida: %s" % m["id"]); continue
@@ -104,7 +112,7 @@ def main():
         if clave not in hechos:
             hechos.add(clave); exportar(marco(h, t))
     exportar(tabique())
-    print("MARCOS ok %s" % sorted(hechos))
+    print("MARCOS ok %s" % sorted(map(str, hechos)))
 
 
 if __name__ == "__main__":
